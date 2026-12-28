@@ -1,0 +1,130 @@
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+
+const hub = '00D000000000001AAA'
+const version = '04t000000000001AAA'
+const fields = {
+  'version-id': '1.subscriber_package_version_id', 'version-number': '1.version_number',
+  'package-id': '1.package_id', dependencies: '1.dependencies',
+}
+const values = {
+  'version-id': version, 'version-number': '1.4.0.2', 'package-id': '0Ho000000000001AAA',
+  dependencies: [{ version_id: version }],
+}
+
+function mockCli() {
+  const args = process.argv.slice(2)
+  writeFileSync('args', JSON.stringify(args))
+  try {
+    console.error('private-value')
+    const event = row => console.log(JSON.stringify(row))
+    event({ event: 'run.start', name: 'private-value' })
+    event({ event: 'message', message: '::error::private-value' })
+    if (process.env.INVALID) console.log('private-value')
+    event({ event: 'step.end', name: 'private-value', path: '1/2', status: 'done', durationMs: 15 })
+    if (!process.env.INCOMPLETE) event({
+      event: 'run.end', success: !process.env.FAILED, data: { password: 'private-value' },
+      outputs: JSON.parse(process.env.MOCK_OUTPUTS ?? '{}'),
+    })
+    if (process.env.LATE_FAILURE) process.exitCode = 1
+  } finally {
+    if (args.includes('--delete-org')) writeFileSync('deleted', 'yes')
+  }
+}
+
+function run(inputs, env = {}) {
+  const cwd = mkdtempSync(join(tmpdir(), 'nimba actions '))
+  try {
+    const file = join(cwd, 'outputs')
+    writeFileSync(file, '')
+    const result = spawnSync(process.execPath, [join(import.meta.dirname, '../src/run.mjs')], {
+      cwd, encoding: 'utf8', env: {
+        PATH: process.env.PATH, SystemRoot: process.env.SystemRoot ?? '', GITHUB_OUTPUT: file, GITHUB_STEP_SUMMARY: join(cwd, 'summary'),
+        NIMBA_CLI: import.meta.filename, MOCK_CLI: '1', ...inputs, ...env,
+      },
+    })
+    if (result.error) throw result.error
+    const log = result.stdout + result.stderr
+    const summary = readFileSync(join(cwd, 'summary'), 'utf8')
+    assert.doesNotMatch(summary, /private-value/)
+    if (result.status === 0) assert.match(summary, /Step 1\/2.*done.*15 ms/)
+    assert.doesNotMatch(log, /private-value/)
+    const output = readFileSync(file, 'utf8')
+    if (result.status !== 0) {
+      assert.match(log, /::error::/)
+      assert.equal(output, '')
+    }
+    const read = name => {
+      try { return readFileSync(join(cwd, name), 'utf8') } catch (error) { if (error.code !== 'ENOENT') throw error }
+    }
+    return { status: result.status, log, output, args: JSON.parse(read('args') ?? 'null'), deleted: read('deleted') }
+  } finally {
+    rmSync(cwd, { recursive: true, force: true })
+  }
+}
+
+if (process.env.MOCK_CLI) mockCli()
+else {
+  test('runs a flow with typed overrides, scoped approval and selected package outputs', () => {
+    const result = run({
+      NIMBA_FLOW: 'ci_build_unlocked', NIMBA_ORG: 'hub', NIMBA_PACKAGE_HUB_ID: hub,
+      NIMBA_OPTIONS: JSON.stringify({ 'build.check': true, 'build.names': ['a', 'b'], 'build.name': 'private-value & exit 1' }),
+      NIMBA_OUTPUTS: JSON.stringify(fields),
+    }, { MOCK_OUTPUTS: JSON.stringify(values) })
+    assert.equal(result.status, 0, result.log)
+    assert.match(result.log, /Step 1\/2 done \(15 ms\)/)
+    assert.deepEqual(result.args, [
+      'flow', 'run', 'ci_build_unlocked', '--json', '--no-prompt', '--org', 'hub', '--package-hub-id', hub,
+      '-o', 'build.check=true', '-o', 'build.names=["a","b"]', '-o', 'build.name=private-value & exit 1',
+      ...Object.entries(fields).flatMap(([alias, field]) => ['--output', alias + '=' + field]),
+    ])
+    assert.equal(result.output, `version-id=${version}\nversion-number=1.4.0.2\npackage-id=${values['package-id']}\ndependencies=${JSON.stringify(values.dependencies)}\n`)
+  })
+
+  test('runs a task without exposing its result', () => {
+    const result = run({ NIMBA_TASK: 'query', NIMBA_OPTIONS: '{"limit":3}' })
+    assert.equal(result.status, 0, result.log)
+    assert.deepEqual(result.args, ['task', 'run', 'query', '--json', '--no-prompt', '-o', 'limit=3'])
+    assert.equal(result.output, '')
+  })
+
+  test('rejects invalid inputs before starting the CLI', () => {
+    for (const inputs of [
+      {}, { NIMBA_FLOW: 'x', NIMBA_TASK: 'y' }, { NIMBA_FLOW: 'x', NIMBA_OPTIONS: '[]' },
+      { NIMBA_TASK: 'x', NIMBA_OUTPUTS: JSON.stringify(fields) }, { NIMBA_FLOW: 'x', NIMBA_OUTPUTS: '{"token":"1.token"}' },
+      { NIMBA_TASK: 'ci_build_unlocked', NIMBA_PACKAGE_HUB_ID: hub }, { NIMBA_FLOW: 'x', NIMBA_PACKAGE_HUB_ID: hub },
+      { NIMBA_FLOW: 'ci_promote_unlocked', NIMBA_PACKAGE_HUB_ID: 'devhub' },
+      { NIMBA_FLOW: 'ci_build_unlocked_feature', NIMBA_PACKAGE_HUB_ID: version },
+    ]) {
+      const result = run(inputs)
+      assert.equal(result.status, 1)
+      assert.equal(result.args, null)
+    }
+  })
+
+  test('waits for scratch cleanup and publishes nothing if any part of the run fails', () => {
+    for (const flag of ['INVALID', 'LATE_FAILURE', 'FAILED', 'INCOMPLETE']) {
+      const result = run({ NIMBA_FLOW: 'ci_feature', NIMBA_DELETE_ORG: 'true', NIMBA_OUTPUTS: JSON.stringify(fields) },
+        { MOCK_OUTPUTS: JSON.stringify(values), [flag]: '1' })
+      assert.equal(result.status, 1)
+      assert.equal(result.deleted, 'yes')
+    }
+  })
+
+  test('rejects missing, extra and malformed outputs before writing any', () => {
+    for (const outputs of [
+      {}, { ...values, extra: 'private-value' }, { ...values, 'version-id': version + '\nkey=value' },
+      { ...values, dependencies: [{ version_id: version, token: 'private-value' }] },
+      { ...values, dependencies: [{ version_id: 'invalid' }] }, { ...values, 'version-number': 'private-value' },
+    ]) {
+      const result = run({ NIMBA_FLOW: 'ci_promote_unlocked', NIMBA_PACKAGE_HUB_ID: hub, NIMBA_OUTPUTS: JSON.stringify(fields) },
+        { MOCK_OUTPUTS: JSON.stringify(outputs) })
+      assert.equal(result.status, 1)
+      assert.ok(result.args.includes('--package-hub-id'))
+    }
+  })
+}

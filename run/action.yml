@@ -1,0 +1,47 @@
+name: Run Nimba
+description: Run one Nimba flow or task after setup.
+inputs:
+  flow:
+    description: Flow to run. Set either flow or task.
+  task:
+    description: Task to run instead of a flow.
+  org:
+    description: Org name, alias or username.
+  package-hub-id:
+    description: Approve package operations in this exact Dev Hub for an unlocked CI build or promotion flow.
+  delete-org:
+    description: Delete the scratch org when the flow ends, even on failure.
+    default: 'false'
+  options:
+    description: JSON object of option overrides. Use task.option keys for flows.
+    default: '{}'
+  outputs:
+    description: JSON object mapping output names to step paths and fields in a flow.
+    default: '{}'
+outputs:
+  version-id:
+    description: Subscriber package version ID.
+    value: ${{ steps.run.outputs.version-id }}
+  version-number:
+    description: Package version number.
+    value: ${{ steps.run.outputs.version-number }}
+  package-id:
+    description: Second-generation package ID.
+    value: ${{ steps.run.outputs.package-id }}
+  dependencies:
+    description: JSON array of objects with a version_id field.
+    value: ${{ steps.run.outputs.dependencies }}
+runs:
+  using: composite
+  steps:
+    - id: run
+      shell: bash
+      env:
+        NIMBA_FLOW: ${{ inputs.flow }}
+        NIMBA_TASK: ${{ inputs.task }}
+        NIMBA_ORG: ${{ inputs.org }}
+        NIMBA_PACKAGE_HUB_ID: ${{ inputs.package-hub-id }}
+        NIMBA_DELETE_ORG: ${{ inputs.delete-org }}
+        NIMBA_OPTIONS: ${{ inputs.options }}
+        NIMBA_OUTPUTS: ${{ inputs.outputs }}
+      run: node "$GITHUB_ACTION_PATH/../src/run.mjs"

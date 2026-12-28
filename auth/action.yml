@@ -1,0 +1,21 @@
+name: Authenticate with Salesforce
+description: Log in to a Salesforce org using its SFDX auth URL.
+inputs:
+  auth-url:
+    description: SFDX auth URL stored in a GitHub secret.
+    required: true
+  alias:
+    description: Local alias for the authenticated org.
+    default: devhub
+  dev-hub:
+    description: Set this org as the default Dev Hub.
+    default: 'true'
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        NIMBA_AUTH_URL: ${{ inputs.auth-url }}
+        NIMBA_ALIAS: ${{ inputs.alias }}
+        NIMBA_DEV_HUB: ${{ inputs.dev-hub }}
+      run: node "$GITHUB_ACTION_PATH/../src/auth.mjs"

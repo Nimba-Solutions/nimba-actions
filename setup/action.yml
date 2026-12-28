@@ -1,0 +1,25 @@
+name: Install Nimba
+description: Verify the Nimba release and install it alongside the Salesforce CLI.
+inputs:
+  runtime-token:
+    description: Token with read access to contents in Nimba-Solutions/nimba.
+    required: true
+  version:
+    description: Exact Nimba version without the leading v.
+    required: true
+  sha256:
+    description: SHA-256 digest of the Nimba release tarball in hexadecimal.
+    required: true
+  sf-version:
+    description: Exact version of the Salesforce CLI.
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        NIMBA_RUNTIME_TOKEN: ${{ inputs.runtime-token }}
+        NIMBA_VERSION: ${{ inputs.version }}
+        NIMBA_SHA256: ${{ inputs.sha256 }}
+        SF_VERSION: ${{ inputs.sf-version }}
+      run: node "$GITHUB_ACTION_PATH/../src/setup.mjs"
