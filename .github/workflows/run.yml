@@ -1,0 +1,114 @@
+name: Run a Salesforce CI job
+on:
+  workflow_call:
+    inputs:
+      operation:
+        required: true
+        type: string
+      version-id:
+        type: string
+      dependencies:
+        type: string
+    outputs:
+      version-id:
+        value: ${{ jobs.run.outputs.version-id }}
+      version-number:
+        value: ${{ jobs.run.outputs.version-number }}
+      package-id:
+        value: ${{ jobs.run.outputs.package-id }}
+      dependencies:
+        value: ${{ jobs.run.outputs.dependencies }}
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    environment: ${{ inputs.operation == 'beta' && 'nimba-beta' || 'nimba-validation' }}
+    outputs:
+      version-id: ${{ steps.build.outputs.version-id }}
+      version-number: ${{ steps.build.outputs.version-number }}
+      package-id: ${{ steps.build.outputs.package-id }}
+      dependencies: ${{ steps.build.outputs.dependencies }}
+    steps:
+      - name: Check the event and target
+        env:
+          OP: ${{ inputs.operation }}
+          TRUSTED: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+          REVIEWED_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.NIMBA_REVIEWED_PRS == 'enabled' }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          PR: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
+          HUB: ${{ vars.NIMBA_HUB_ID }}
+          VERSION_ID: ${{ inputs.version-id }}
+          DEPS: ${{ inputs.dependencies }}
+        run: |
+          set -eu
+          [[ "$TRUSTED" == true || ( "$REVIEWED_PR" == true && "$OP" != beta ) ]] || exit 1
+          if [[ "$TRUSTED" != true ]]; then
+            gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls/$PR/reviews" |
+              jq -e 'add | map(select(.commit_id == env.HEAD_SHA and .user.login != env.AUTHOR and
+                (.author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR") and
+                .state != "COMMENTED")) | group_by(.user.login) | map(max_by(.id)) |
+                any(.state == "APPROVED") and all(.state != "CHANGES_REQUESTED")' ||
+              { echo "::error::A repository reviewer must approve this commit before Salesforce validation."; exit 1; }
+          fi
+          case "$OP" in
+            source) ;;
+            feature-build|beta) [[ "$HUB" =~ ^00D[a-zA-Z0-9]{12}([a-zA-Z0-9]{3})?$ ]] || exit 1 ;;
+            test)
+              [[ "$VERSION_ID" =~ ^04t[a-zA-Z0-9]{12}([a-zA-Z0-9]{3})?$ ]] || exit 1
+              jq -en --argjson deps "$DEPS" '$deps | type == "array" and all(.[]; keys == ["version_id"] and (.version_id | test("^04t[a-zA-Z0-9]{12}([a-zA-Z0-9]{3})?$")))' >/dev/null
+              ;;
+            *) exit 1 ;;
+          esac
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: Nimba-Solutions/nimba-actions/setup@edf52b720c77f360b1d4a3ba446f86cb0dbf044d
+        with:
+          version: ${{ vars.NIMBA_VERSION }}
+          sha256: ${{ vars.NIMBA_SHA256 }}
+          sf-version: '2.162.7'
+          runtime-token: ${{ secrets.NIMBA_RUNTIME_TOKEN }}
+      - uses: Nimba-Solutions/nimba-actions/auth@edf52b720c77f360b1d4a3ba446f86cb0dbf044d
+        with:
+          auth-url: ${{ secrets.DEV_HUB_AUTH_URL }}
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Build unlocked package
+        id: build
+        if: inputs.operation == 'feature-build' || inputs.operation == 'beta'
+        uses: Nimba-Solutions/nimba-actions/run@edf52b720c77f360b1d4a3ba446f86cb0dbf044d
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        with:
+          flow: ${{ inputs.operation == 'beta' && 'ci_build_unlocked' || 'ci_build_unlocked_feature' }}
+          org: devhub
+          package-hub-id: ${{ vars.NIMBA_HUB_ID }}
+          outputs: >-
+            {"version-id":"1.subscriber_package_version_id","package-id":"1.package_id","version-number":"1.version_number","dependencies":"1.dependencies"}
+      - name: Validate source or test the built version
+        id: test
+        if: inputs.operation == 'source' || inputs.operation == 'test'
+        uses: Nimba-Solutions/nimba-actions/run@edf52b720c77f360b1d4a3ba446f86cb0dbf044d
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        with:
+          flow: ${{ inputs.operation == 'source' && 'ci_validate_source' || 'ci_test_package' }}
+          org: ${{ inputs.operation == 'source' && 'feature' || 'release' }}
+          options: >-
+            ${{ inputs.operation == 'test' && format('{{"install_managed.version":{0},"update_dependencies.dependencies":{1}}}', toJSON(inputs.version-id), inputs.dependencies) || '{}' }}
+      - name: Delete the temporary scratch org
+        if: always() && steps.test.outcome != 'skipped' && (inputs.operation == 'source' || inputs.operation == 'test')
+        env:
+          ORG: ${{ inputs.operation == 'source' && 'feature' || 'release' }}
+        run: node "$NIMBA_CLI" org delete "$ORG"

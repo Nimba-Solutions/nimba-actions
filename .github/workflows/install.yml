@@ -1,0 +1,71 @@
+name: Verify and reinstall a tested unlocked beta in a scratch org
+on:
+  workflow_call:
+    inputs:
+      beta-run-id:
+        type: string
+        required: true
+      version-id:
+        type: string
+        required: true
+    outputs:
+      version-id:
+        value: ${{ jobs.verify.outputs.id }}
+      package-id:
+        value: ${{ jobs.verify.outputs.package }}
+
+permissions:
+  contents: read
+  pull-requests: read
+  actions: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    outputs:
+      id: ${{ steps.check.outputs.id }}
+      package: ${{ steps.check.outputs.package }}
+      dependencies: ${{ steps.check.outputs.dependencies }}
+    steps:
+      - name: Check the source workflow and commit
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.beta-run-id }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -eu
+          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == "refs/heads/$DEFAULT_BRANCH" ]] || exit 1
+          [[ "$RUN_ID" =~ ^[1-9][0-9]*$ ]] || exit 1
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" > source.json
+          jq -e '.conclusion == "success" and .head_branch == env.DEFAULT_BRANCH and .head_sha == env.GITHUB_SHA and
+            .head_repository.full_name == env.GITHUB_REPOSITORY and .path == ".github/workflows/nimba-beta.yml" and
+            (.event == "push" or .event == "workflow_dispatch")' source.json
+          echo "attempt=$(jq -r .run_attempt source.json)" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: tested-beta-${{ steps.source.outputs.attempt }}
+          path: record
+          run-id: ${{ inputs.beta-run-id }}
+          github-token: ${{ github.token }}
+      - name: Match the requested version with the tested package
+        id: check
+        env:
+          RUN_ID: ${{ inputs.beta-run-id }}
+          VERSION: ${{ inputs.version-id }}
+        run: |
+          set -eu
+          [[ "$VERSION" =~ ^04t[a-zA-Z0-9]{12}([a-zA-Z0-9]{3})?$ ]] || exit 1
+          jq -e -s 'length == 1 and (.[0] | .repository == env.GITHUB_REPOSITORY and .sha == env.GITHUB_SHA and
+            .run == env.RUN_ID and .version == env.VERSION and (.package | test("^0Ho[a-zA-Z0-9]{12}([a-zA-Z0-9]{3})?$")) and
+            (.dependencies | type == "array"))' record/beta.json
+          echo "id=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "package=$(jq -r .package record/beta.json)" >> "$GITHUB_OUTPUT"
+          echo "dependencies=$(jq -c .dependencies record/beta.json)" >> "$GITHUB_OUTPUT"
+  install:
+    needs: verify
+    uses: ./.github/workflows/run.yml
+    with:
+      operation: test
+      version-id: ${{ needs.verify.outputs.id }}
+      dependencies: ${{ needs.verify.outputs.dependencies }}

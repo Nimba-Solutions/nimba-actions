@@ -1,0 +1,45 @@
+# Nimba Actions
+
+Use these workflows to validate Salesforce source and build, test and promote unlocked packages. Start with `feature.yml` and leave `test-package` off for a source-only check. The workflows use Ubuntu and Node.js 24.
+
+## Before the first run
+
+The caller needs a committed `nimba.yml` and scratch definitions for `feature` and `release`. Setup downloads Nimba from its private GitHub release and verifies its SHA-256 digest. A developer’s local preview tarball is never needed on the runner.
+
+Set the repository variables `NIMBA_VERSION` (without the leading `v`) and `NIMBA_SHA256` to a release that includes the five CI flows and the `--output` and `--package-hub-id` options. Version 0.1.0-beta.1 predates those features.
+
+Create the following GitHub environments in the **calling repository**. Require reviewers, prevent self-approval and restrict beta and promotion deployments to the protected default branch.
+
+| Environment | Purpose | Variables |
+|---|---|---|
+| `nimba-validation` | Test source and install packages in temporary scratch orgs. Optionally build a separate feature package. | `NIMBA_HUB_ID` for package builds |
+| `nimba-beta` | Build a validated unlocked beta. | `NIMBA_HUB_ID` |
+| `nimba-promotion` | Promote one tested version. | `NIMBA_HUB_ID` and the expected `NIMBA_PACKAGE_ID` |
+
+Set these **environment secrets** in each environment.
+
+- `NIMBA_RUNTIME_TOKEN` needs read access to contents in the private Nimba repository.
+- `DEV_HUB_AUTH_URL` is an SFDX auth URL. Use a dedicated identity with only the permissions needed for that environment. Reserve promotion privileges for the promotion environment.
+
+Use the Salesforce IDs for the hub (`00D`) and package (`0Ho`). Use the full 18-character package ID returned by the build.
+
+## Run a pilot
+
+Pin each reusable workflow to its Git commit. Use manual dispatch on the default branch for the pilot. `install.yml` and `promote.yml` require it. Give each caller `contents: read` and `pull-requests: read`, plus `actions: read` for install and promotion. The workflows read secrets from the selected environment.
+
+1. Call `feature.yml`. Source validation deploys to a fresh scratch org and runs Apex tests. With `test-package: true`, a parallel job builds a separate feature package. The install job uses the exact version and dependencies from the build.
+2. Call `beta.yml` from `.github/workflows/nimba-beta.yml`. It creates a Salesforce beta, installs it in a scratch org and records the tested version in a GitHub artifact. The job summary shows the run ID and the `04t` version ID. Each build increments the minor version from the highest version in the Dev Hub.
+3. Pass both IDs to `install.yml` to repeat the scratch installation, or to `promote.yml` to repeat the test and request promotion. Both check the successful beta run against the repository and the default-branch commit selected for this run. A new commit or an expired artifact requires a new beta.
+4. Review the version in the promotion job before approving it. Promotion makes the version installable in production. It does not install it in a customer org, create a GitHub release or merge branches.
+
+Scratch cleanup runs even if validation fails. If a runner disappears, check the Dev Hub for abandoned scratch orgs.
+
+## Pull requests
+
+Only enable `NIMBA_REVIEWED_PRS=enabled` after configuring required reviewers for `nimba-validation`. A project can execute its own code with the credentials of the job. Review all changes to workflows, project tasks and configuration. Forks are excluded. For same-repository pull requests, rerun the check after a different repository reviewer approves the current head commit.
+
+## Custom workflows
+
+Use the `setup`, `auth` and `run` composite actions for custom jobs. Their inputs are documented in each `action.yml`. The run action accepts either a flow or a task. Pass overrides as a JSON object in `options`. For package flows, `outputs` maps each requested output to a step field, for example `{"version-id":"1.subscriber_package_version_id"}`. The action validates requested outputs before publishing them. Task data and raw CLI logs stay out of GitHub summaries.
+
+Run `npm test` for the action tests. Run `python3 tests/workflows.py` with PyYAML, Bash and jq to exercise the workflow checks without Salesforce credentials.

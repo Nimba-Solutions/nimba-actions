@@ -1,0 +1,55 @@
+name: Build and test an unlocked beta
+on:
+  workflow_call:
+    outputs:
+      version-id:
+        value: ${{ jobs.record.outputs.version-id }}
+      version-number:
+        value: ${{ jobs.build.outputs.version-number }}
+      package-id:
+        value: ${{ jobs.build.outputs.package-id }}
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: nimba-beta-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    uses: ./.github/workflows/run.yml
+    with:
+      operation: beta
+  install:
+    needs: build
+    uses: ./.github/workflows/run.yml
+    with:
+      operation: test
+      version-id: ${{ needs.build.outputs.version-id }}
+      dependencies: ${{ needs.build.outputs.dependencies }}
+  record:
+    needs: [build, install]
+    runs-on: ubuntu-24.04
+    outputs:
+      version-id: ${{ steps.record.outputs.id }}
+    steps:
+      - id: record
+        env:
+          VERSION: ${{ needs.build.outputs.version-id }}
+          PACKAGE: ${{ needs.build.outputs.package-id }}
+          NUMBER: ${{ needs.build.outputs.version-number }}
+          DEPS: ${{ needs.build.outputs.dependencies }}
+        run: |
+          set -eu
+          [[ "$VERSION" =~ ^04t[a-zA-Z0-9]{12}([a-zA-Z0-9]{3})?$ ]] || exit 1
+          [[ "$PACKAGE" =~ ^0Ho[a-zA-Z0-9]{12}([a-zA-Z0-9]{3})?$ ]] || exit 1
+          jq -n '{repository:env.GITHUB_REPOSITORY, sha:env.GITHUB_SHA, run:env.GITHUB_RUN_ID, package:env.PACKAGE, version:env.VERSION, number:env.NUMBER, dependencies:(env.DEPS|fromjson)}' > beta.json
+          echo "id=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Tested **$NUMBER** ($VERSION) from $GITHUB_SHA in run $GITHUB_RUN_ID." >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: tested-beta-${{ github.run_attempt }}
+          path: beta.json
+          if-no-files-found: error

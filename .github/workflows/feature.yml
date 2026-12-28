@@ -1,0 +1,33 @@
+name: Feature validation
+on:
+  workflow_call:
+    inputs:
+      test-package:
+        description: Build and test an unlocked feature package in addition to source validation.
+        type: boolean
+        default: false
+    outputs:
+      version-id:
+        value: ${{ jobs.build.outputs.version-id }}
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  source:
+    uses: ./.github/workflows/run.yml
+    with:
+      operation: source
+  build:
+    if: inputs.test-package
+    uses: ./.github/workflows/run.yml
+    with:
+      operation: feature-build
+  install:
+    needs: build
+    uses: ./.github/workflows/run.yml
+    with:
+      operation: test
+      version-id: ${{ needs.build.outputs.version-id }}
+      dependencies: ${{ needs.build.outputs.dependencies }}
