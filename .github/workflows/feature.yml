@@ -1,6 +1,11 @@
 name: Feature validation
 on:
   workflow_call:
+    secrets:
+      NIMBA_RUNTIME_TOKEN:
+        required: false
+      VALIDATION_AUTH_URL:
+        required: false
     inputs:
       test-package:
         description: Build and test an unlocked feature package in addition to source validation.
@@ -17,16 +22,25 @@ permissions:
 jobs:
   source:
     uses: ./.github/workflows/run.yml
+    secrets:
+      NIMBA_RUNTIME_TOKEN: ${{ secrets.NIMBA_RUNTIME_TOKEN }}
+      DEV_HUB_AUTH_URL: ${{ secrets.VALIDATION_AUTH_URL }}
     with:
       operation: source
   build:
     if: inputs.test-package
     uses: ./.github/workflows/run.yml
+    secrets:
+      NIMBA_RUNTIME_TOKEN: ${{ secrets.NIMBA_RUNTIME_TOKEN }}
+      DEV_HUB_AUTH_URL: ${{ secrets.VALIDATION_AUTH_URL }}
     with:
       operation: feature-build
   install:
     needs: build
     uses: ./.github/workflows/run.yml
+    secrets:
+      NIMBA_RUNTIME_TOKEN: ${{ secrets.NIMBA_RUNTIME_TOKEN }}
+      DEV_HUB_AUTH_URL: ${{ secrets.VALIDATION_AUTH_URL }}
     with:
       operation: test
       version-id: ${{ needs.build.outputs.version-id }}

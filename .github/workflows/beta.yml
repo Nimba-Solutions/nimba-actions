@@ -1,6 +1,11 @@
 name: Build and test an unlocked beta
 on:
   workflow_call:
+    secrets:
+      NIMBA_RUNTIME_TOKEN:
+        required: false
+      VALIDATION_AUTH_URL:
+        required: false
     outputs:
       version-id:
         value: ${{ jobs.record.outputs.version-id }}
@@ -20,11 +25,16 @@ concurrency:
 jobs:
   build:
     uses: ./.github/workflows/run.yml
+    secrets:
+      NIMBA_RUNTIME_TOKEN: ${{ secrets.NIMBA_RUNTIME_TOKEN }}
     with:
       operation: beta
   install:
     needs: build
     uses: ./.github/workflows/run.yml
+    secrets:
+      NIMBA_RUNTIME_TOKEN: ${{ secrets.NIMBA_RUNTIME_TOKEN }}
+      DEV_HUB_AUTH_URL: ${{ secrets.VALIDATION_AUTH_URL }}
     with:
       operation: test
       version-id: ${{ needs.build.outputs.version-id }}

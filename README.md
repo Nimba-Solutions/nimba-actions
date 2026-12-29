@@ -21,6 +21,8 @@ Set these **environment secrets** in each environment.
 - `NIMBA_RUNTIME_TOKEN` needs read access to contents in the private Nimba repository.
 - `DEV_HUB_AUTH_URL` is an SFDX auth URL. Use a dedicated identity with only the permissions needed for that environment. Reserve promotion privileges for the promotion environment.
 
+If your repository already has a read-only runtime token, you can pass it as `NIMBA_RUNTIME_TOKEN` to the four pilot workflows. You can also pass a Dev Hub secret as `VALIDATION_AUTH_URL` for scratch tests and feature builds. Beta builds and promotion still require `DEV_HUB_AUTH_URL` in their own environments. Environment secrets take precedence.
+
 Use the Salesforce IDs for the hub (`00D`) and package (`0Ho`). Use the full 18-character package ID returned by the build.
 
 ## Run a pilot

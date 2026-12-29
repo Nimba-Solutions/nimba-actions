@@ -1,6 +1,11 @@
 name: Verify and reinstall a tested unlocked beta in a scratch org
 on:
   workflow_call:
+    secrets:
+      NIMBA_RUNTIME_TOKEN:
+        required: false
+      VALIDATION_AUTH_URL:
+        required: false
     inputs:
       beta-run-id:
         type: string
@@ -65,6 +70,9 @@ jobs:
   install:
     needs: verify
     uses: ./.github/workflows/run.yml
+    secrets:
+      NIMBA_RUNTIME_TOKEN: ${{ secrets.NIMBA_RUNTIME_TOKEN }}
+      DEV_HUB_AUTH_URL: ${{ secrets.VALIDATION_AUTH_URL }}
     with:
       operation: test
       version-id: ${{ needs.verify.outputs.id }}

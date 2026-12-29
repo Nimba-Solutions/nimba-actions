@@ -32,6 +32,7 @@ def check(code, ok=True, **env):
     assert (result.returncode == 0) == ok, (code, result.stdout, result.stderr)
 
 
+assert steps("promote", "promote")[3]["with"]["auth-url"] == "${{ secrets.DEV_HUB_AUTH_URL }}"
 source = steps("run", "run")[0]["run"]
 deps = json.dumps([dict(version_id="04t" + "0" * 12)])
 version = "04t" + "1" * 12

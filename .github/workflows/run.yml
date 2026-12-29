@@ -1,6 +1,11 @@
 name: Run a Salesforce CI job
 on:
   workflow_call:
+    secrets:
+      NIMBA_RUNTIME_TOKEN:
+        required: false
+      DEV_HUB_AUTH_URL:
+        required: false
     inputs:
       operation:
         required: true

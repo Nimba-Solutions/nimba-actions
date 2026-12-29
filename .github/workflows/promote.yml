@@ -1,6 +1,13 @@
 name: Promote a tested unlocked beta
 on:
   workflow_call:
+    secrets:
+      DEV_HUB_AUTH_URL:
+        required: false
+      NIMBA_RUNTIME_TOKEN:
+        required: false
+      VALIDATION_AUTH_URL:
+        required: false
     inputs:
       beta-run-id:
         required: true
@@ -24,6 +31,9 @@ concurrency:
 jobs:
   test:
     uses: ./.github/workflows/install.yml
+    secrets:
+      NIMBA_RUNTIME_TOKEN: ${{ secrets.NIMBA_RUNTIME_TOKEN }}
+      VALIDATION_AUTH_URL: ${{ secrets.VALIDATION_AUTH_URL }}
     with:
       beta-run-id: ${{ inputs.beta-run-id }}
       version-id: ${{ inputs.version-id }}
