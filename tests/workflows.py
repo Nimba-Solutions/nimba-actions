@@ -9,9 +9,31 @@ from pathlib import Path
 import yaml
 
 
-def steps(workflow, job):
+def jobs(workflow):
     path = Path(__file__).resolve().parents[1] / ".github/workflows" / (workflow + ".yml")
-    return yaml.safe_load(path.read_text())["jobs"][job]["steps"]
+    return yaml.safe_load(path.read_text())["jobs"]
+
+
+def steps(workflow, job):
+    return jobs(workflow)[job]["steps"]
+
+
+refs = set()
+for workflow in ("feature", "beta", "install", "promote", "run"):
+    for job in jobs(workflow).values():
+        if "uses" in job:
+            secrets = job["secrets"]
+            assert secrets["NIMBA_RUNTIME_TOKEN"] == "${{ secrets.NIMBA_RUNTIME_TOKEN }}"
+            if job["uses"].endswith("/run.yml"):
+                expected = "BETA_AUTH_URL" if job["with"]["operation"] == "beta" else "VALIDATION_AUTH_URL"
+                assert secrets["DEV_HUB_AUTH_URL"] == "${{ secrets." + expected + " }}"
+            else:
+                assert secrets["VALIDATION_AUTH_URL"] == "${{ secrets.VALIDATION_AUTH_URL }}"
+        for step in job.get("steps", []):
+            action = step.get("uses", "")
+            if action.startswith("Nimba-Solutions/nimba-actions/"):
+                refs.add(action.split("@")[1])
+assert len(refs) == 1 and next(iter(refs)).startswith("v"), refs
 
 
 def check(code, ok=True, **env):

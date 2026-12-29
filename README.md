@@ -8,7 +8,7 @@ The caller needs a committed `nimba.yml` and scratch definitions for `feature` a
 
 Set the repository variables `NIMBA_VERSION` (without the leading `v`) and `NIMBA_SHA256` to a release that includes the five CI flows and the `--output` and `--package-hub-id` options. Version 0.1.0-beta.1 predates those features.
 
-Create the following GitHub environments in the **calling repository**. Require reviewers, prevent self-approval and restrict beta and promotion deployments to the protected default branch.
+Create these GitHub environments in the **calling repository**. Restrict beta and promotion deployments to the default branch. Choose who can approve each environment under **Settings → Environments**.
 
 | Environment | Purpose | Variables |
 |---|---|---|
@@ -21,13 +21,27 @@ Set these **environment secrets** in each environment.
 - `NIMBA_RUNTIME_TOKEN` needs read access to contents in the private Nimba repository.
 - `DEV_HUB_AUTH_URL` is an SFDX auth URL. Use a dedicated identity with only the permissions needed for that environment. Reserve promotion privileges for the promotion environment.
 
-If your repository already has a read-only runtime token, you can pass it as `NIMBA_RUNTIME_TOKEN` to the four pilot workflows. You can also pass a Dev Hub secret as `VALIDATION_AUTH_URL` for scratch tests and feature builds or as `BETA_AUTH_URL` for beta builds. Environment secrets take precedence. Promotion still requires `DEV_HUB_AUTH_URL` in its own environment.
+You can also pass organization or repository secrets directly to the workflows. Pass the runtime token as `NIMBA_RUNTIME_TOKEN`. Use `VALIDATION_AUTH_URL` for scratch tests and feature builds, `BETA_AUTH_URL` for beta builds and `DEV_HUB_AUTH_URL` for promotion. Environment secrets take precedence.
 
 Use the Salesforce IDs for the hub (`00D`) and package (`0Ho`). Use the full 18-character package ID returned by the build.
 
-## Run a pilot
+## Run the workflows
 
-Pin each reusable workflow to its Git commit. Use manual dispatch on the default branch for the pilot. `install.yml` and `promote.yml` require it. Give each caller `contents: read` and `pull-requests: read`, plus `actions: read` for install and promotion. The workflows read secrets from the selected environment.
+Use the same release tag for all four workflows. For example, save this caller as `.github/workflows/nimba-beta.yml` when using environment secrets.
+
+```yaml
+name: Build and test a Salesforce beta
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  pull-requests: read
+jobs:
+  beta:
+    uses: Nimba-Solutions/nimba-actions/.github/workflows/beta.yml@v0.1.0-beta.2
+```
+
+Run each workflow manually on the default branch. Give each caller `contents: read` and `pull-requests: read`, plus `actions: read` for install and promotion.
 
 1. Call `feature.yml`. Source validation deploys to a fresh scratch org and runs Apex tests. With `test-package: true`, a parallel job builds a separate feature package. The install job uses the exact version and dependencies from the build.
 2. Call `beta.yml` from `.github/workflows/nimba-beta.yml`. It creates a Salesforce beta, installs it in a scratch org and records the tested version in a GitHub artifact. The job summary shows the run ID and the `04t` version ID. Each build increments the minor version from the highest version in the Dev Hub.
