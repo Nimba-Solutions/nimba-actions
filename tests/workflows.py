@@ -20,6 +20,9 @@ def steps(workflow, job):
 
 root = Path(__file__).resolve().parents[1]
 prefix = "Nimba-Solutions/nimba-actions/"
+run_action = yaml.safe_load((root / "run/action.yml").read_text())
+assert run_action["runs"] == {"using": "node24", "main": "index.mjs"}
+assert all("value" not in item for item in run_action["outputs"].values())
 prepare = yaml.safe_load((root / "prepare/action.yml").read_text())["runs"]["steps"]
 refs = set()
 

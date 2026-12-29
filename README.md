@@ -39,7 +39,7 @@ permissions:
 jobs:
   beta:
     name: Release beta
-    uses: Nimba-Solutions/nimba-actions/.github/workflows/beta.yml@v0.2.0
+    uses: Nimba-Solutions/nimba-actions/.github/workflows/beta.yml@v0.3.0
 ```
 
 Run each workflow manually on the default branch. Give each caller `contents: read` and `pull-requests: read`, plus `actions: read` for install and promotion.
@@ -67,6 +67,43 @@ For automatic feature checks, trigger the caller on `pull_request` against the d
 
 Only enable `NIMBA_REVIEWED_PRS=enabled` after configuring required reviewers for `nimba-validation`. A project can execute its own code with the credentials of the job. Review all changes to workflows, project tasks and configuration. Forks are excluded. For same-repository pull requests, rerun the check after a different repository reviewer approves the current head commit.
 
+## Diagnose failed source checks
+
+Recovery is optional. It requires Nimba Actions `v0.3.0` and a Nimba release with `nimba recover` (planned for `0.1.0-beta.6`). Wait for those releases before enabling it. Set `NIMBA_VERSION` and `NIMBA_SHA256` to the matching CLI release and digest.
+
+On the default branch, save the feature caller as `.github/workflows/nimba-feature.yml`. Give it the workflow name `Check Salesforce source`, trigger it on `pull_request`, and set `capture-failure: true` on the job that calls `feature.yml`. The caller can use `v0.2.0` or `v0.3.0`. Keep the validation approval policy described above.
+
+Add the repository or organization secrets `NIMBA_RUNTIME_TOKEN` and `NIMBA_AI_KEY`. The latter authorizes sending structured failure details to the selected provider. Review the default branch’s `nimba.yml` for custom recovery instructions. Save this second caller as `.github/workflows/nimba-recover.yml` on the default branch.
+
+```yaml
+name: Diagnose Salesforce failures
+on:
+  workflow_run:
+    workflows: [Check Salesforce source]
+    types: [completed]
+permissions:
+  actions: read
+  contents: read
+  pull-requests: read
+jobs:
+  diagnose:
+    if: github.event.workflow_run.conclusion == 'failure'
+    uses: Nimba-Solutions/nimba-actions/.github/workflows/recover.yml@v0.3.0
+    with:
+      mode: analyze
+      provider: openai
+      model: gpt-4.1-mini
+    secrets:
+      NIMBA_RUNTIME_TOKEN: ${{ secrets.NIMBA_RUNTIME_TOKEN }}
+      NIMBA_AI_KEY: ${{ secrets.NIMBA_AI_KEY }}
+```
+
+For Anthropic, set `provider: anthropic` and choose a model. For a compatible server, set `provider: openai-compatible`, `model` and an HTTPS base URL such as `https://models.example.org/v1` for `endpoint`. Flowkit appends `/chat/completions`. Keep these settings in the trusted caller.
+
+Open the recovery job summary for the diagnosis and evidence IDs. Recovery requires an open pull request from the same repository against the default branch. The author and run actors must be human writers. A changed feature caller, stale revision or incomplete report stops recovery. Run source validation again after the branch changes.
+
+Set `mode: repair` only if you also authorize sending the full contents of up to five eligible Apex classes to the provider. When a proposal passes the CLI checks and the pull request still matches, download the unverified patch from the recovery run within seven days. Review it and run normal validation on a new commit. Recovery never signs in to Salesforce, pushes changes or clears the original failure.
+
 ## Automatic releases
 
 Trigger the beta caller on pushes to the default branch. To publish installation links, add a job that needs the successful beta or promotion job. Give only that publishing job `contents: write`. It needs no checkout. For a promoted version use `channel: release` and the promotion job outputs instead.
@@ -78,7 +115,7 @@ Trigger the beta caller on pushes to the default branch. To publish installation
     permissions:
       contents: write
     steps:
-      - uses: Nimba-Solutions/nimba-actions/publish@v0.2.0
+      - uses: Nimba-Solutions/nimba-actions/publish@v0.3.0
         with:
           channel: beta
           version-id: ${{ needs.beta.outputs.version-id }}
@@ -89,6 +126,6 @@ Trigger the beta caller on pushes to the default branch. To publish installation
 
 Use `prepare` to check the event and target, install the tools, sign in to the Dev Hub and check out the selected commit. For custom setup, you can call `setup` and `auth` separately. Each action documents its inputs in `action.yml`.
 
-The `run` composite action accepts either a flow or a task. Pass overrides as a JSON object in `options`. For package flows, `outputs` maps each requested output to a step field, for example `{"version-id":"1.subscriber_package_version_id"}`. The action validates requested outputs before publishing them. Task data and raw CLI logs stay out of GitHub summaries.
+The `run` action accepts either a flow or a task. Pass overrides as a JSON object in `options`. For package flows, `outputs` maps each requested output to a step field, for example `{"version-id":"1.subscriber_package_version_id"}`. The action validates requested outputs before publishing them. Task data and raw CLI logs stay out of GitHub summaries.
 
 Run `npm test` for the action tests. Run `python3 tests/workflows.py` with PyYAML, Bash and jq to exercise the workflow checks without Salesforce credentials.

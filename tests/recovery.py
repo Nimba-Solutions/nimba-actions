@@ -1,0 +1,198 @@
+"""Run with python3 -B tests/recovery.py. No credentials or network required."""
+
+import hashlib
+import io
+import json
+import os
+import sys
+import unittest
+import zipfile
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+import yaml
+
+root = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(root / "src"))
+import recovery
+import source_run as source
+
+base, head, tested = ("a" * 40, "b" * 40, "c" * 40)
+repo = dict(id=1, full_name="owner/app", default_branch="main")
+actor = dict(login="alice", type="User")
+identity = dict(run=dict(repository="owner/app", id="42", attempt=2, job="source"),
+                revision=dict(base=base, head=head, tested=tested))
+report = dict(**identity, version=1, flow="ci_validate_source", outcome="failed", cleanup="passed",
+              evidence=[dict(id="E1", phase="execution", step="2/2", code="DEPLOY_FAILED",
+                             location=dict(path="force-app/Example.cls"))])
+
+
+def archive(data, *names):
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zipped:
+        for name in names or ["failure.json"]:
+            zipped.writestr(name, data)
+    return buffer.getvalue()
+
+
+class Guards(unittest.TestCase):
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.dir = Path(directory.name)
+        self.run_data = dict(id=42, workflow_id=7, path=source.CALLER, run_attempt=2, head_sha=head, head_branch="dev",
+                             event="pull_request", status="completed", conclusion="failure", actor=actor,
+                             triggering_actor=actor, repository=repo, head_repository=repo,
+                             referenced_workflows=[dict(path=source.FEATURE + "v0.2.0")],
+                             pull_requests=[dict(number=10, base=dict(sha=base), head=dict(sha=head))])
+        event = self.dir / "event"
+        event.write_text(json.dumps(dict(action="completed", repository=repo, workflow_run=self.run_data)))
+        self.env = dict(GITHUB_EVENT_PATH=str(event), GITHUB_EVENT_NAME="workflow_run", GITHUB_REPOSITORY="owner/app",
+                        GITHUB_WORKFLOW_REF="owner/app/.github/workflows/nimba-recover.yml@refs/heads/main",
+                        GITHUB_REF="refs/heads/main", GITHUB_RUN_ATTEMPT="1", GITHUB_ACTOR="alice",
+                        GITHUB_TRIGGERING_ACTOR="alice", GITHUB_SHA=base, MODE="analyze")
+        self.pr = dict(state="open", user=actor, base=dict(ref="main", sha=base, repo=repo),
+                       head=dict(ref="dev", sha=head, repo=repo), merge_commit_sha=tested)
+        self.job = dict(name="Check / Validate Salesforce source", run_id=42, head_sha=head, conclusion="failure",
+                        steps=[dict(name="Save source validation failure", conclusion="success")])
+        self.api = {"actions/runs/42": self.run_data, "pulls/10": self.pr,
+                    "actions/workflows/nimba-feature.yml": dict(id=7, path=source.CALLER, state="active"),
+                    "git/commits/" + tested: dict(parents=[dict(sha=base), dict(sha=head)]),
+                    "collaborators/alice/permission": dict(user=actor, permission="write"),
+                    "actions/runs/42/attempts/2/jobs?per_page=100": dict(total_count=1, jobs=[self.job])}
+
+    def test_provenance(self):
+        check = lambda: source.check_run(self.api.__getitem__, self.env)
+        self.assertEqual(check(), identity)
+        cases = [(self.env, "GITHUB_REF", "refs/heads/dev"), (self.env, "GITHUB_EVENT_NAME", "push"),
+                 (self.env, "GITHUB_RUN_ATTEMPT", "2"), (self.run_data, "run_attempt", 1),
+                 (self.env, "GITHUB_WORKFLOW_REF", "owner/app/.github/workflows/other.yml@refs/heads/main"),
+                 (self.run_data, "event", "push"), (self.run_data, "referenced_workflows", []),
+                 (self.api["actions/workflows/nimba-feature.yml"], "id", 6), (self.pr, "state", "closed"),
+                 (self.pr["head"], "repo", dict(id=2)), (self.pr["head"], "sha", base),
+                 (self.pr["base"], "sha", head), (self.api["git/commits/" + tested], "parents", []),
+                 (self.api["collaborators/alice/permission"], "permission", "read"), (actor, "type", "Bot"),
+                 (self.job, "name", "Other"), (self.job, "conclusion", "success"), (self.job, "steps", [])]
+        for obj, key, value in cases:
+            with self.subTest(key=key), patch.dict(obj, {key: value}), self.assertRaises(ValueError):
+                check()
+
+    def test_archive(self):
+        for invalid in [archive(b"{}", "../failure.json"), archive(b"{}", "failure.json", "second"),
+                        archive(b'{"run":1,"run":2}'), archive(b" " * source.MAX_JSON + b"{}"),
+                        b"x" * (source.MAX_ZIP + 1)]:
+            with self.assertRaises(ValueError):
+                source.unpack(invalid)
+        def fetch(record):
+            data = archive(json.dumps(record))
+            item = dict(id=9, name="nimba-failure-42-2-source", expired=False, size_in_bytes=len(data),
+                        workflow_run=dict(id=42, head_sha=head), digest="sha256:" + hashlib.sha256(data).hexdigest())
+            def get(path, artifact=False):
+                if artifact:
+                    self.assertEqual(path, "actions/artifacts/9/zip")
+                    return data
+                self.assertEqual(path, "actions/runs/42/artifacts?name=" + item["name"])
+                return dict(total_count=1, artifacts=[item])
+            return source.download(identity, get)
+        self.assertEqual(fetch(report), report)
+        with self.assertRaises(source.IncompleteReport):
+            fetch({**report, "evidence": []})
+        for invalid in [dict(run={}), dict(revision=dict(base=base, tested=head, head=head)), dict(outcome="incomplete")]:
+            with self.assertRaises(ValueError):
+                fetch({**report, **invalid})
+
+    def test_only_tested_regular_files_and_base_config(self):
+        def tree(*names):
+            return dict(truncated=False, tree=[dict(path=p, type="blob", mode="100644", sha=base) for p in names])
+        data = {"git/trees/" + base + "?recursive=1": tree(source.CALLER, "nimba.yml"),
+                "git/trees/" + tested + "?recursive=1": tree(source.CALLER, "force-app/Example.cls"),
+                "git/trees/" + head + "?recursive=1": tree("force-app/Example.cls"),
+                "git/blobs/" + base: dict(sha=base, encoding="base64", content="e30=")}
+        self.assertEqual(recovery.inputs(report, True, data.__getitem__), b"{}")
+        data["git/trees/" + head + "?recursive=1"]["tree"][0]["sha"] = head
+        with self.assertRaises(ValueError):
+            recovery.inputs(report, True, data.__getitem__)
+        data["git/trees/" + tested + "?recursive=1"]["tree"][1]["mode"] = "120000"
+        with self.assertRaises(ValueError):
+            recovery.inputs(report, False, data.__getitem__)
+
+    def test_cli_and_stale_publication(self):
+        (self.dir / "failure.json").write_text(json.dumps(report))
+        env = dict(RECOVERY_DIR=str(self.dir), NIMBA_CLI=str(self.dir / "cli"), NIMBA_AI_MODE="repair",
+                   NIMBA_AI_PROVIDER="openai", NIMBA_AI_KEY="private-key", NIMBA_AI_MODEL="example",
+                   GH_TOKEN="token", PATH="path", MODE="repair", GITHUB_STEP_SUMMARY=str(self.dir / "rendered"),
+                   GITHUB_OUTPUT=str(self.dir / "out"))
+        result = dict(summary="</pre>\n![](https://example.com)", next="propose", requests=2, evidence=["E1"])
+        with patch.dict(os.environ, env, clear=True), patch.object(recovery.subprocess, "run") as run:
+            run.return_value.stdout = json.dumps(result).encode()
+            recovery.diagnose()
+            args = run.call_args.args[0]
+            self.assertEqual(args[2:], ["recover", self.dir / "failure.json", "--json", "--config",
+                                        self.dir / "nimba.yml", "--patch", self.dir / "output.patch",
+                                        "--source", self.dir / "source"])
+            self.assertNotIn("GH_TOKEN", run.call_args.kwargs["env"])
+            (self.dir / "output.patch").write_text("proposal")
+            with patch.object(recovery, "check_run", return_value={"revision": {}}), self.assertRaises(ValueError):
+                recovery.publish()
+            self.assertFalse((self.dir / "out").exists())
+            with patch.object(recovery, "check_run", return_value=identity):
+                recovery.publish()
+            rendered = (self.dir / "rendered").read_text()
+            self.assertIn("&lt;/pre&gt;", rendered)
+            self.assertIn("unverified", rendered)
+            self.assertNotIn("private-key", rendered)
+            self.assertIn("output.patch", (self.dir / "out").read_text())
+
+    def test_analysis_no_source_or_secret_output(self):
+        env = dict(RUNNER_TEMP=str(self.dir), MODE="analyze", NIMBA_CLI=str(self.dir / "cli"),
+                   NIMBA_AI_MODE="analyze", NIMBA_AI_PROVIDER="anthropic", NIMBA_AI_MODEL="model",
+                   NIMBA_AI_KEY="private-key", PATH="path")
+        with patch.dict(os.environ, env, clear=True), patch.object(recovery, "check_run", return_value=identity), \
+                patch.object(recovery, "download", return_value=report), patch.object(recovery, "inputs", return_value=b"{}"), \
+                patch.object(recovery, "output") as output, patch.object(recovery, "source") as fetch:
+            recovery.verify()
+            fetch.assert_not_called()
+            directory = output.call_args.args[1]
+            os.environ["RECOVERY_DIR"] = str(directory)
+            result = dict(summary="private-key", next="escalate", requests=1, evidence=["E1"])
+            with patch.object(recovery.subprocess, "run") as run:
+                run.return_value.stdout = json.dumps(result).encode()
+                with self.assertRaises(ValueError):
+                    recovery.diagnose()
+                self.assertFalse((directory / "summary").exists())
+                run.return_value.stdout = json.dumps({**result, "summary": "Review the source."}).encode()
+                recovery.diagnose()
+                self.assertNotIn("--source", run.call_args.args[0])
+                self.assertNotIn("--patch", run.call_args.args[0])
+
+    def test_fetch_only_the_pr_head_without_checkout(self):
+        with patch.dict(os.environ, {"GH_TOKEN": "private-token", "GITHUB_REPOSITORY": "owner/app"}), \
+                patch.object(recovery.subprocess, "run") as git:
+            recovery.source(self.dir / "source", head)
+            init, fetch, update = git.call_args_list
+            self.assertEqual(init.args[0][1:], ["init", "--template="])
+            self.assertEqual(fetch.args[0][-2:], ["https://github.com/owner/app.git", head])
+            self.assertNotIn("private-token", str(fetch.args))
+            self.assertNotIn("GIT_CONFIG_VALUE_0", update.kwargs["env"])
+            self.assertEqual(update.args[0][1:], ["update-ref", "HEAD", head])
+
+    def test_workflow(self):
+        workflow = yaml.safe_load((root / ".github/workflows/recover.yml").read_text())
+        self.assertEqual(set(workflow[True]["workflow_call"]["secrets"]), {"NIMBA_RUNTIME_TOKEN", "NIMBA_AI_KEY"})
+        self.assertEqual(workflow["permissions"], {"actions": "read", "contents": "read", "pull-requests": "read"})
+        job = workflow["jobs"]["recover"]
+        self.assertIn("github.event_name == 'workflow_run'", job["if"])
+        self.assertIn(source.CALLER, job["if"])
+        action = yaml.safe_load((root / "recover/action.yml").read_text())
+        self.assertEqual(set(action["inputs"]), set(job["steps"][-1]["with"]))
+        verify, setup, model, publish, upload = action["runs"]["steps"]
+        self.assertEqual(setup["uses"], "Nimba-Solutions/nimba-actions/setup@v0.3.0")
+        self.assertFalse(any("checkout" in str(s) or "/auth@" in str(s) for s in job["steps"] + action["runs"]["steps"]))
+        self.assertNotIn("GH_TOKEN", model["env"])
+        self.assertNotIn("NIMBA_AI_KEY", verify["env"] | publish["env"])
+        self.assertEqual(upload["with"]["retention-days"], 7)
+
+
+if __name__ == "__main__":
+    unittest.main()

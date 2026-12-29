@@ -40,7 +40,7 @@ jobs:
     steps:
       - name: Prepare Nimba and sign in to the Dev Hub
         id: prepare
-        uses: Nimba-Solutions/nimba-actions/prepare@v0.2.0
+        uses: Nimba-Solutions/nimba-actions/prepare@v0.3.0
         with:
           operation: source
           writer-prs: ${{ inputs.writer-prs }}
@@ -54,7 +54,7 @@ jobs:
         run: node "$NIMBA_CLI" org create feature
       - name: Deploy source and run Apex tests
         id: execute
-        uses: Nimba-Solutions/nimba-actions/run@v0.2.0
+        uses: Nimba-Solutions/nimba-actions/run@v0.3.0
         env:
           GITHUB_TOKEN: ${{ github.token }}
         with:
@@ -67,7 +67,7 @@ jobs:
         run: node "$NIMBA_CLI" org delete feature
       - name: Save source validation failure
         if: failure() && inputs.capture-failure
-        uses: Nimba-Solutions/nimba-actions/failure@v0.2.0
+        uses: Nimba-Solutions/nimba-actions/failure@v0.3.0
         with:
           prepare: ${{ steps.prepare.outcome }}
           scratch: ${{ steps.scratch.outcome }}
@@ -89,7 +89,7 @@ jobs:
       dependencies: ${{ steps.build.outputs.dependencies }}
     steps:
       - name: Prepare Nimba and sign in to the Dev Hub
-        uses: Nimba-Solutions/nimba-actions/prepare@v0.2.0
+        uses: Nimba-Solutions/nimba-actions/prepare@v0.3.0
         with:
           operation: feature-build
           writer-prs: ${{ inputs.writer-prs }}
@@ -101,7 +101,7 @@ jobs:
           hub-id: ${{ vars.NIMBA_HUB_ID }}
       - name: Create the unlocked package version
         id: build
-        uses: Nimba-Solutions/nimba-actions/run@v0.2.0
+        uses: Nimba-Solutions/nimba-actions/run@v0.3.0
         env:
           GITHUB_TOKEN: ${{ github.token }}
         with:
@@ -121,7 +121,7 @@ jobs:
       deployment: false
     steps:
       - name: Prepare Nimba and sign in to the Dev Hub
-        uses: Nimba-Solutions/nimba-actions/prepare@v0.2.0
+        uses: Nimba-Solutions/nimba-actions/prepare@v0.3.0
         with:
           operation: test
           writer-prs: ${{ inputs.writer-prs }}
@@ -136,7 +136,7 @@ jobs:
         id: scratch
         run: node "$NIMBA_CLI" org create release
       - name: Install the package and run Apex tests
-        uses: Nimba-Solutions/nimba-actions/run@v0.2.0
+        uses: Nimba-Solutions/nimba-actions/run@v0.3.0
         env:
           GITHUB_TOKEN: ${{ github.token }}
         with:

@@ -36,12 +36,12 @@ function mockCli() {
   }
 }
 
-function run(inputs, env = {}) {
+function run(inputs, env = {}, entry = '../src/run.mjs') {
   const cwd = mkdtempSync(join(tmpdir(), 'nimba actions '))
   try {
     const file = join(cwd, 'outputs')
     writeFileSync(file, '')
-    const result = spawnSync(process.execPath, [join(import.meta.dirname, '../src/run.mjs')], {
+    const result = spawnSync(process.execPath, [join(import.meta.dirname, entry)], {
       cwd, encoding: 'utf8', env: {
         PATH: process.env.PATH, SystemRoot: process.env.SystemRoot ?? '', GITHUB_OUTPUT: file, GITHUB_STEP_SUMMARY: join(cwd, 'summary'),
         NIMBA_CLI: import.meta.filename, MOCK_CLI: '1', ...inputs, ...env,
@@ -68,6 +68,18 @@ function run(inputs, env = {}) {
 
 if (process.env.MOCK_CLI) mockCli()
 else {
+  test('the Node action maps GitHub inputs and publishes the selected outputs directly', () => {
+    const result = run({
+      INPUT_FLOW: 'ci_build_unlocked', INPUT_ORG: 'hub', 'INPUT_PACKAGE-HUB-ID': hub, 'INPUT_DELETE-ORG': 'true',
+      INPUT_OPTIONS: '{"build.check":true}', INPUT_OUTPUTS: JSON.stringify(fields),
+    }, { MOCK_OUTPUTS: JSON.stringify(values), NIMBA_TASK: 'unrelated' }, '../run/index.mjs')
+    assert.equal(result.status, 0, result.log)
+    assert.deepEqual(result.args.slice(0, 12), [
+      'flow', 'run', 'ci_build_unlocked', '--json', '--no-prompt', '--org', 'hub', '--package-hub-id', hub,
+      '--delete-org', '-o', 'build.check=true',
+    ])
+    assert.equal(result.output, `version-id=${version}\nversion-number=1.4.0.2\npackage-id=${values['package-id']}\ndependencies=${JSON.stringify(values.dependencies)}\n`)
+  })
   test('renders grouped logs and a hierarchical summary without raw messages or org identity', () => {
     const inputs = { NIMBA_CLI: join(import.meta.dirname, 'sample.mjs'), NIMBA_FLOW: 'ci_validate_source' }
     const ok = run(inputs, { GITHUB_ACTIONS: 'true' })
