@@ -105,7 +105,7 @@ Set `mode: repair` only if you also authorize sending the full contents of up to
 
 Use `heal.yml@v0.5.0` in place of the read-only recovery caller above when you want Nimba to push a correction. The PR head branch must be unprotected and cannot start with `release/`, `beta/` or `refs/`. The pull request may change only existing Apex classes under `force-app/main/default/classes`. Nimba can edit only implementation classes cited in the deployment failure.
 
-On the default branch, add this to `nimba.yml`. Use Nimba CLI `0.1.0-beta.6` with Flowkit `0.26.2` or later.
+On the default branch, add this to `nimba.yml`. Use Nimba CLI `0.1.0-beta.6` with Flowkit `0.26.3` or later.
 
 ```yaml
 recovery:
