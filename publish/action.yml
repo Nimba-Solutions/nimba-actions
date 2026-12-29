@@ -1,0 +1,48 @@
+name: Publish a Salesforce package on GitHub
+description: Tag the tested commit and publish installation links for a beta or promoted version.
+inputs:
+  channel:
+    description: Use beta for a prerelease or release for a promoted package.
+    required: true
+  version-id:
+    description: Salesforce subscriber package version ID from the preceding workflow.
+    required: true
+  version-number:
+    description: Four-part Salesforce version from the preceding workflow.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Publish installation links for the verified version
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        CHANNEL: ${{ inputs.channel }}
+        VERSION: ${{ inputs.version-id }}
+        NUMBER: ${{ inputs.version-number }}
+      run: |
+        set -euo pipefail
+        [[ "$GITHUB_REF" == "refs/heads/$DEFAULT_BRANCH" ]]
+        [[ "$VERSION" =~ ^04t[a-zA-Z0-9]{12}([a-zA-Z0-9]{3})?$ ]]
+        [[ "$NUMBER" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
+        tag="$CHANNEL/$NUMBER"
+        notes="[Install in a sandbox or scratch org](https://test.salesforce.com/packaging/installPackage.apexp?p0=$VERSION)"
+        flags=()
+        case "$CHANNEL:$GITHUB_EVENT_NAME" in
+          beta:push|beta:workflow_dispatch) flags+=(--prerelease) ;;
+          release:workflow_dispatch)
+            notes+=$'\n\n'"[Install in production or Developer Edition](https://login.salesforce.com/packaging/installPackage.apexp?p0=$VERSION)"
+            ;;
+          *) exit 1 ;;
+        esac
+        notes+=$'\n\n'"[View the Salesforce workflow run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"
+        if existing=$(gh release view "$tag" -R "$GITHUB_REPOSITORY" --json body,isPrerelease,url,isDraft 2>/dev/null); then
+          jq -e '(.isDraft == false) and (.isPrerelease == (env.CHANNEL == "beta")) and (.body | contains("p0=" + env.VERSION + ")"))' <<< "$existing" >/dev/null
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" == "$GITHUB_SHA" ]]
+          url=$(jq -r .url <<< "$existing")
+        else
+          url=$(gh release create "$tag" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$NUMBER" --notes "$notes" "${flags[@]}")
+        fi
+        [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" == "$GITHUB_SHA" ]]
+        echo "### [Published $tag]($url)" >> "$GITHUB_STEP_SUMMARY"

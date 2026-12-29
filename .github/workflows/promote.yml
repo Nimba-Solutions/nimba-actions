@@ -18,6 +18,8 @@ on:
     outputs:
       version-id:
         value: ${{ jobs.promote.outputs.version-id }}
+      version-number:
+        value: ${{ jobs.promote.outputs.version-number }}
 
 permissions:
   actions: read
@@ -46,6 +48,7 @@ jobs:
     environment: nimba-promotion
     outputs:
       version-id: ${{ steps.release.outputs.version-id }}
+      version-number: ${{ steps.release.outputs.version-number }}
     steps:
       - name: Check the approved package and Dev Hub
         env:
@@ -59,7 +62,7 @@ jobs:
           [[ "$VERSION" =~ ^04t[a-zA-Z0-9]{12}([a-zA-Z0-9]{3})?$ ]] || exit 1
           [[ -n "$APPROVED" && "$PACKAGE" == "$APPROVED" ]] || exit 1
       - name: Prepare Nimba and sign in to the Dev Hub
-        uses: Nimba-Solutions/nimba-actions/prepare@v0.1.0-beta.4
+        uses: Nimba-Solutions/nimba-actions/prepare@v0.1.0-beta.5
         with:
           operation: promote
           version: ${{ vars.NIMBA_VERSION }}
@@ -69,7 +72,7 @@ jobs:
           hub-id: ${{ vars.NIMBA_HUB_ID }}
       - name: Promote the verified version
         id: release
-        uses: Nimba-Solutions/nimba-actions/run@v0.1.0-beta.4
+        uses: Nimba-Solutions/nimba-actions/run@v0.1.0-beta.5
         with:
           flow: ci_promote_unlocked
           org: devhub

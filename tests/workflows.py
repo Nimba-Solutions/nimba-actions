@@ -134,6 +134,40 @@ for operation in ("beta", "promote"):
     check(source, False, OP=operation, TRUSTED="true", HUB="invalid")
 check(source, False, OP="test", TRUSTED="true", VERSION_ID=version, DEPS='[{"version_id":"invalid"}]')
 
+writer = 'gh() { echo "$ACCESS"; }\n' + source
+for op, access, ok in [("source", "admin", True), ("feature-build", "write", True),
+                       ("test", "write", True), ("source", "read", False),
+                       ("beta", "admin", False), ("promote", "admin", False)]:
+    check(writer, ok, OP=op, ACCESS=json.dumps(dict(permission=access)), AUTHOR="A", ACTOR="B",
+          TRUSTED="false", REVIEWED_PR="false", WRITER_PR="true", HUB="00D" + "0" * 12,
+          VERSION_ID=version, DEPS=deps)
+check(writer, False, OP="source", TRUSTED="false", REVIEWED_PR="false", WRITER_PR="false")
+
+publish = yaml.safe_load((root / "publish/action.yml").read_text())["runs"]["steps"][0]["run"]
+publish_env = dict(DEFAULT_BRANCH="main", GITHUB_SERVER_URL="https://github.com", VERSION=version, NUMBER="0.13.0.1")
+fake_gh = """
+gh() {
+  case "$1 $2" in
+    "release view") return 1 ;;
+    "release create")
+      [[ "$*" == *"--target $GITHUB_SHA"* ]] || return 1
+      if [[ "$CHANNEL" == beta ]]; then
+        [[ "$*" == *--prerelease* && "$*" != *login.salesforce.com* ]] || return 1
+      else
+        [[ "$*" != *--prerelease* && "$*" == *login.salesforce.com* ]] || return 1
+      fi
+      echo "https://github.com/owner/app/releases/tag/$3" ;;
+    "api "*) echo "$GITHUB_SHA" ;;
+    *) return 1 ;;
+  esac
+}
+"""
+for channel, event, branch, ok in [("beta", "push", "main", True), ("release", "workflow_dispatch", "main", True),
+                                   ("release", "push", "main", False), ("beta", "pull_request", "main", False),
+                                   ("beta", "push", "feature", False)]:
+    check(fake_gh + publish, ok, **publish_env, CHANNEL=channel, GITHUB_EVENT_NAME=event,
+          GITHUB_REF="refs/heads/" + branch)
+
 for approval, commit, ok in [("APPROVED", "a", True), ("APPROVED", "b", False), ("CHANGES_REQUESTED", "a", False)]:
     review = dict(id=22, user=dict(login="B"), commit_id=commit, author_association="MEMBER", state=approval)
     check('gh() { echo "$REVIEWS"; }\n' + source, ok, OP="source", TRUSTED="false", REVIEWED_PR="true",

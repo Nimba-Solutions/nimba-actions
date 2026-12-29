@@ -39,7 +39,7 @@ permissions:
 jobs:
   beta:
     name: Release beta
-    uses: Nimba-Solutions/nimba-actions/.github/workflows/beta.yml@v0.1.0-beta.4
+    uses: Nimba-Solutions/nimba-actions/.github/workflows/beta.yml@v0.1.0-beta.5
 ```
 
 Run each workflow manually on the default branch. Give each caller `contents: read` and `pull-requests: read`, plus `actions: read` for install and promotion.
@@ -57,7 +57,27 @@ If you previously called the internal `run.yml` workflow directly, switch to the
 
 ## Pull requests
 
+For automatic feature checks, trigger the caller on `pull_request` against the default branch. Set `test-package: true` to include the feature build and scratch installation. Set `writer-prs: true` only if you trust repository writers to run project code with the validation credentials. This option checks that the PR comes from the same repository and that both the author and event actor have write access. Allow `refs/pull/*/merge` in the validation environment if you restrict deployment branches.
+
 Only enable `NIMBA_REVIEWED_PRS=enabled` after configuring required reviewers for `nimba-validation`. A project can execute its own code with the credentials of the job. Review all changes to workflows, project tasks and configuration. Forks are excluded. For same-repository pull requests, rerun the check after a different repository reviewer approves the current head commit.
+
+## Automatic releases
+
+Trigger the beta caller on pushes to the default branch. To publish installation links, add a job that needs the successful beta or promotion job. Give only that publishing job `contents: write`. It needs no checkout. For a promoted version use `channel: release` and the promotion job outputs instead.
+
+```yaml
+  publish:
+    needs: beta
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: Nimba-Solutions/nimba-actions/publish@v0.1.0-beta.5
+        with:
+          channel: beta
+          version-id: ${{ needs.beta.outputs.version-id }}
+          version-number: ${{ needs.beta.outputs.version-number }}
+```
 
 ## Custom workflows
 

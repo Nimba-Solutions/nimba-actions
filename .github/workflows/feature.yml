@@ -9,6 +9,10 @@ on:
       VALIDATION_AUTH_URL:
         required: false
     inputs:
+      writer-prs:
+        description: Run automatically for same-repository pull requests by users with write access.
+        type: boolean
+        default: false
       test-package:
         description: Build and test an unlocked feature package in addition to source validation.
         type: boolean
@@ -29,9 +33,10 @@ jobs:
     environment: nimba-validation
     steps:
       - name: Prepare Nimba and sign in to the Dev Hub
-        uses: Nimba-Solutions/nimba-actions/prepare@v0.1.0-beta.4
+        uses: Nimba-Solutions/nimba-actions/prepare@v0.1.0-beta.5
         with:
           operation: source
+          writer-prs: ${{ inputs.writer-prs }}
           version: ${{ vars.NIMBA_VERSION }}
           sha256: ${{ vars.NIMBA_SHA256 }}
           runtime-token: ${{ secrets.NIMBA_RUNTIME_TOKEN }}
@@ -41,7 +46,7 @@ jobs:
         id: scratch
         run: node "$NIMBA_CLI" org create feature
       - name: Deploy source and run Apex tests
-        uses: Nimba-Solutions/nimba-actions/run@v0.1.0-beta.4
+        uses: Nimba-Solutions/nimba-actions/run@v0.1.0-beta.5
         env:
           GITHUB_TOKEN: ${{ github.token }}
         with:
@@ -64,9 +69,10 @@ jobs:
       dependencies: ${{ steps.build.outputs.dependencies }}
     steps:
       - name: Prepare Nimba and sign in to the Dev Hub
-        uses: Nimba-Solutions/nimba-actions/prepare@v0.1.0-beta.4
+        uses: Nimba-Solutions/nimba-actions/prepare@v0.1.0-beta.5
         with:
           operation: feature-build
+          writer-prs: ${{ inputs.writer-prs }}
           version: ${{ vars.NIMBA_VERSION }}
           sha256: ${{ vars.NIMBA_SHA256 }}
           runtime-token: ${{ secrets.NIMBA_RUNTIME_TOKEN }}
@@ -75,7 +81,7 @@ jobs:
           hub-id: ${{ vars.NIMBA_HUB_ID }}
       - name: Create the unlocked package version
         id: build
-        uses: Nimba-Solutions/nimba-actions/run@v0.1.0-beta.4
+        uses: Nimba-Solutions/nimba-actions/run@v0.1.0-beta.5
         env:
           GITHUB_TOKEN: ${{ github.token }}
         with:
@@ -93,9 +99,10 @@ jobs:
     environment: nimba-validation
     steps:
       - name: Prepare Nimba and sign in to the Dev Hub
-        uses: Nimba-Solutions/nimba-actions/prepare@v0.1.0-beta.4
+        uses: Nimba-Solutions/nimba-actions/prepare@v0.1.0-beta.5
         with:
           operation: test
+          writer-prs: ${{ inputs.writer-prs }}
           version: ${{ vars.NIMBA_VERSION }}
           sha256: ${{ vars.NIMBA_SHA256 }}
           runtime-token: ${{ secrets.NIMBA_RUNTIME_TOKEN }}
@@ -107,7 +114,7 @@ jobs:
         id: scratch
         run: node "$NIMBA_CLI" org create release
       - name: Install the package and run Apex tests
-        uses: Nimba-Solutions/nimba-actions/run@v0.1.0-beta.4
+        uses: Nimba-Solutions/nimba-actions/run@v0.1.0-beta.5
         env:
           GITHUB_TOKEN: ${{ github.token }}
         with:

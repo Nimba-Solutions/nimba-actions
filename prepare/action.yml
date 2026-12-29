@@ -7,6 +7,9 @@ inputs:
   reviewed-prs:
     description: Set to enabled to allow reviewed pull requests from this repository.
     default: ''
+  writer-prs:
+    description: Allow same-repository pull requests from users with write access.
+    default: 'false'
   hub-id:
     description: Expected Dev Hub ID for package creation or promotion.
     default: ''
@@ -37,6 +40,8 @@ runs:
         OP: ${{ inputs.operation }}
         TRUSTED: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
         REVIEWED_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && inputs.reviewed-prs == 'enabled' }}
+        WRITER_PR: ${{ inputs.writer-prs == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.base.ref == github.event.repository.default_branch && github.actor != 'dependabot[bot]' }}
+        ACTOR: ${{ github.actor }}
         HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         AUTHOR: ${{ github.event.pull_request.user.login }}
         PR: ${{ github.event.pull_request.number }}
@@ -46,8 +51,18 @@ runs:
         DEPS: ${{ inputs.dependencies }}
       run: |
         set -eu
-        [[ "$TRUSTED" == true || ( "$REVIEWED_PR" == true && ( "$OP" == source || "$OP" == feature-build || "$OP" == test ) ) ]] || exit 1
         if [[ "$TRUSTED" != true ]]; then
+          [[ "$OP" == source || "$OP" == feature-build || "$OP" == test ]] || exit 1
+          if [[ "${WRITER_PR:-false}" == true ]]; then
+            for user in "$AUTHOR" "$ACTOR"; do
+              gh api "repos/$GITHUB_REPOSITORY/collaborators/$user/permission" |
+                jq -e '.permission == "admin" or .permission == "write"' >/dev/null
+            done
+            TRUSTED=true
+          fi
+        fi
+        if [[ "$TRUSTED" != true ]]; then
+          [[ "$REVIEWED_PR" == true ]] || exit 1
           gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls/$PR/reviews" |
             jq -e 'add | map(select(.commit_id == env.HEAD_SHA and .user.login != env.AUTHOR and
               (.author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR") and
@@ -70,14 +85,14 @@ runs:
         node-version: '24'
         package-manager-cache: false
     - name: Install Nimba and the Salesforce CLI
-      uses: Nimba-Solutions/nimba-actions/setup@v0.1.0-beta.4
+      uses: Nimba-Solutions/nimba-actions/setup@v0.1.0-beta.5
       with:
         version: ${{ inputs.version }}
         sha256: ${{ inputs.sha256 }}
         sf-version: '2.162.7'
         runtime-token: ${{ inputs.runtime-token }}
     - name: Sign in to the Dev Hub
-      uses: Nimba-Solutions/nimba-actions/auth@v0.1.0-beta.4
+      uses: Nimba-Solutions/nimba-actions/auth@v0.1.0-beta.5
       with:
         auth-url: ${{ inputs.auth-url }}
     - name: Check out the selected commit
