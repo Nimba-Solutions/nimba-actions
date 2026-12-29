@@ -89,27 +89,52 @@ def check_run(get=request, env=os.environ):
     workflow = get("actions/workflows/nimba-feature.yml")
     require(workflow["id"] == run["workflow_id"] and workflow["path"] == CALLER and workflow["state"] == "active")
     feature, = [item for item in run["referenced_workflows"] if item["path"].startswith(FEATURE)]
-    require(feature["path"] in [FEATURE + tag for tag in ("v0.2.0", "v0.3.0", "v0.4.0", "v0.4.1", "v0.4.2")])
-    linked, = run["pull_requests"]
+    require(feature["path"] in [FEATURE + tag for tag in ("v0.2.0", "v0.3.0", "v0.4.0", "v0.4.1", "v0.4.2", "v0.5.0")])
     original, = source["pull_requests"]
+    # GitHub can stop listing the old head on the source run after our commit.
+    if env.get("NIMBA_REPAIR_FEEDBACK"):
+        linked = original
+    else:
+        linked, = run["pull_requests"]
     require(original["number"] == linked["number"])
     pr = get(f"pulls/{number(linked['number'])}")
     require(pr["state"] == "open" and pr["base"]["ref"] == default)
     require(pr["head"]["repo"]["id"] == repo["id"] == pr["base"]["repo"]["id"])
     require(pr["head"]["ref"] == run["head_branch"] and not run["head_branch"].startswith(("nimba-repair/", "nimba/repair/")))
     base, head, tested = (sha(value) for value in (pr["base"]["sha"], pr["head"]["sha"], pr["merge_commit_sha"]))
-    require(base == linked["base"]["sha"] == env["GITHUB_SHA"] and head == linked["head"]["sha"] == run["head_sha"])
-    require(original["base"]["sha"] == base and original["head"]["sha"] == head)
+    require(base == linked["base"]["sha"] == env["GITHUB_SHA"])
+    require(original["base"]["sha"] == base and original["head"]["sha"] == linked["head"]["sha"] == run["head_sha"])
+    previous = env.get("NIMBA_REPAIR_FEEDBACK")
+    if previous:
+        prior = json.loads(previous)
+        require(prior["revision"] == dict(head=head, base=base, tested=tested))
+        require(prior["run"]["id"] == env["GITHUB_RUN_ID"] and prior["run"]["attempt"] == 1)
+        require(env["NIMBA_REPAIR_ROUND"] in ("2", "3"))
+        ancestor = head
+        for index in reversed(range(1, int(env["NIMBA_REPAIR_ROUND"]))):
+            commit = get("git/commits/" + ancestor)
+            require(commit["message"].endswith(repair_marker(env, index)))
+            parent, = commit["parents"]
+            ancestor = sha(parent["sha"])
+        require(ancestor == run["head_sha"])
+    else:
+        require(head == run["head_sha"] and env.get("NIMBA_REPAIR_ROUND", "1") == "1")
     require([p["sha"] for p in get(f"git/commits/{tested}")["parents"]] == [base, head])
     check_writers(get, [run["actor"]["login"], run["triggering_actor"]["login"], pr["user"]["login"],
                         env["GITHUB_ACTOR"], env["GITHUB_TRIGGERING_ACTOR"]])
     jobs = get(f"actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100")
     require(jobs["total_count"] == len(jobs["jobs"]))
     job, = [job for job in jobs["jobs"] if job["name"].endswith(" / Validate Salesforce source")]
-    require(job["conclusion"] == "failure" and job["run_id"] == run_id and job["head_sha"] == head)
+    require(job["conclusion"] == "failure" and job["run_id"] == run_id and job["head_sha"] == run["head_sha"])
     require(any(s["name"] == "Save source validation failure" and s["conclusion"] == "success" for s in job["steps"]))
+    if previous:
+        run_id, attempt = env["GITHUB_RUN_ID"], 1
     return {"run": dict(repository=name, id=str(run_id), attempt=attempt, job="source"),
             "revision": dict(base=base, head=head, tested=tested)}
+
+
+def repair_marker(env, index):
+    return f"Nimba-Recovery: {number(int(env['GITHUB_RUN_ID']))}/{index}"
 
 
 def unpack(data):
