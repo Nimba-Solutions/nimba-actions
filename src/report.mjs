@@ -30,7 +30,7 @@ function detail(row) {
   if (value === 'No changes' || typeof value === 'string' && /^\d+ components? · \d+ bundles$/.test(value)) return value
   if (typeof value === 'string' && value.length <= 90 && /^(?:No (?:dependencies|bundles|dataset|snapshot)|Admin updated|\d+ (?:members?|components?|dependencies|dependency|skipped)|\d+ (?:created|updated|deleted)(?: · \d+ (?:created|updated|deleted)){0,2})$/.test(value)) return value
   const tests = /^(\d+) tests passed\.$/.exec(row.message)
-  if (tests) return tests[1] + ' tests passed'
+  if (tests) return tests[1] + (tests[1] === '1' ? ' test passed' : ' tests passed')
   if (row.message === 'Coverage was not checked, because the org has the managed package.') return 'Coverage skipped'
   return ''
 }
@@ -49,6 +49,45 @@ function diagnosis(text) {
     if (method && /^\d+ of \d+ tests failed\./.test(text)) notes.add(method[1])
   }
   return [...notes].join(' · ')
+}
+
+const titles = new Map([
+  ['ci_validate_source', 'Source validation'],
+  ['ci_test_package', 'Package validation'],
+  ['ci_build_unlocked', 'Beta build'],
+  ['ci_build_unlocked_feature', 'Feature package build'],
+  ['ci_promote_unlocked', 'Package promotion'],
+])
+
+function highlights(rows) {
+  const results = []
+  for (const { status, name, result } of rows) {
+    if (status !== 'done') continue
+    const tests = /^(\d+) tests? passed$/.exec(result)
+    if (name === 'run_tests' && tests) {
+      results.unshift(`**${tests[1]} Apex ${tests[1] === '1' ? 'test' : 'tests'} passed**`)
+    }
+    const [components, ...changes] = result.split(' · ')
+    if (name === 'deploy' && /^\d+ components?$/.test(components)) {
+      const deployed = changes.some(change => /^\d+ (created|updated|deleted)$/.test(change))
+      results.push(`**${components}${deployed ? ' deployed' : ''}**` + (changes.length ? ' (' + changes.join(', ') + ')' : ''))
+    }
+  }
+  return results.join(' · ')
+}
+
+function taskDetails(rows, counts, open) {
+  if (!rows.length) return []
+  const caption = ['Task details', counts].filter(Boolean).join(' · ')
+  const lines = [open ? '<details open>' : '<details>', `<summary>${caption}</summary>`, '']
+  for (const { name, status, time, result, depth, flow } of rows) {
+    const title = flow ? '**' + name + '**' : '`' + name + '`'
+    const icon = status ? icons[status] : '○'
+    const note = status ? result : 'Interrupted'
+    const body = [icon + ' ' + title, note, time].filter(Boolean).join(' · ')
+    lines.push('  '.repeat(depth) + '- ' + body)
+  }
+  return [...lines, '', '</details>', '']
 }
 
 export class Report {
@@ -142,15 +181,16 @@ export class Report {
     const time = duration(end?.durationMs)
     console.log(muted(rule))
     line(paint(success ? 'done' : 'failed', title), counts, time)
-    const markdown = ['### ' + title, '', [time, counts].filter(Boolean).join(' · '), '']
+    const rows = [...this.rows.values()]
+    const subject = titles.get(this.title) ?? '`' + this.title + '`'
+    const verb = !success ? 'failed' : subject.endsWith('validation') ? 'passed' : 'completed'
+    const heading = (success ? '✅ ' : '❌ ') + subject + ' ' + verb
+    const markdown = ['## ' + heading + (time ? ' in ' + time : ''), '']
     if (!success && !this.errors.size) this.errors.add(diagnosis(end?.error) || 'Nimba could not complete the run. Check the failed step in the job log.')
     for (const error of this.errors) markdown.push('> **' + error + '**', '')
-    if (this.rows.size) markdown.push('| Step | Task or flow | Status | Result | Time |', '|---|---|---|---|---:|')
-    for (const item of this.rows.values()) {
-      const { path, name, status, result, time, flow, depth } = item
-      const task = '&emsp;'.repeat(depth) + (flow ? '**' + name + '**' : '`' + name + '`')
-      markdown.push(`| ${path} | ${task} | ${status ? icons[status] + ' ' + status : 'Interrupted'} | ${result} | ${time || ''} |`)
-    }
-    return [...markdown, ...extra, ''].join('\n')
+    const results = highlights(rows)
+    if (results) markdown.push(results, '')
+    if (extra.length) markdown.push(...extra, '')
+    return [...markdown, ...taskDetails(rows, counts, !success || this.errors.size > 0)].join('\n')
   }
 }

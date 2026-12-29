@@ -69,21 +69,24 @@ function run(inputs, env = {}) {
 if (process.env.MOCK_CLI) mockCli()
 else {
   test('renders grouped logs and a hierarchical summary without raw messages or org identity', () => {
-    const inputs = { NIMBA_CLI: join(import.meta.dirname, 'sample.mjs'), NIMBA_FLOW: 'simulated_validation' }
+    const inputs = { NIMBA_CLI: join(import.meta.dirname, 'sample.mjs'), NIMBA_FLOW: 'ci_validate_source' }
     const ok = run(inputs, { GITHUB_ACTIONS: 'true' })
     assert.equal(ok.status, 0, ok.log)
     assert.match(ok.log, /::group::02  deploy_unmanaged/)
-    assert.equal(ok.log.match(/::endgroup::/g).length, 2)
+    assert.equal(ok.log.match(/::endgroup::/g).length, 3)
     assert.match(ok.log, /53%/)
     assert.doesNotMatch(ok.log, /54%/)
-    assert.match(ok.log, /45 components · 6 updated/)
+    assert.match(ok.log, /45 components · 44 created · 1 updated/)
     assert.match(ok.summary, /dependencies[\s\S]*update_dependencies[\s\S]*Condition not met/)
-    assert.match(ok.summary, /42 tests passed/)
-    assert.match(ok.summary, /32s · 6 done · 1 skipped/)
+    assert.match(ok.summary, /Source validation passed in 59s/)
+    assert.match(ok.summary, /\*\*147 Apex tests passed\*\* · \*\*45 components deployed\*\* \(44 created, 1 updated\)[\s\S]*<details>/)
+    assert.match(ok.summary, /Task details · 8 done · 2 skipped/)
+    assert.doesNotMatch(ok.summary, /\| Step |<details open>/)
     const bad = run(inputs, { SAMPLE_FAILURE: '1' })
     assert.equal(bad.status, 1)
     assert.match(bad.log, /::error::deploy · ApexClass AccountService:42:7/)
-    assert.match(bad.summary, /Undefined variable/)
+    assert.match(bad.summary, /Undefined variable[\s\S]*<details open>/)
+    assert.doesNotMatch(bad.summary, /components deployed/)
     assert.doesNotMatch(bad.log, /Completed/)
   })
   test('runs a flow with typed overrides, scoped approval and selected package outputs', () => {
@@ -94,7 +97,8 @@ else {
     }, { MOCK_OUTPUTS: JSON.stringify(values) })
     assert.equal(result.status, 0, result.log)
     assert.match(result.log, /Task\s+15ms/)
-    assert.match(result.summary, /1\/2.*done.*15ms/)
+    assert.match(result.summary, /✓ `Task` · 15ms/)
+    assert.match(result.summary, /Package version 04t.*1\.4\.0\.2[\s\S]*<details>/)
     assert.deepEqual(result.args, [
       'flow', 'run', 'ci_build_unlocked', '--json', '--no-prompt', '--org', 'hub', '--package-hub-id', hub,
       '-o', 'build.check=true', '-o', 'build.names=["a","b"]', '-o', 'build.name=private-value & exit 1',
