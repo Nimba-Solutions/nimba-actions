@@ -79,15 +79,29 @@ function highlights(rows) {
 function taskDetails(rows, counts, open) {
   if (!rows.length) return []
   const caption = ['Task details', counts].filter(Boolean).join(' · ')
-  const lines = [open ? '<details open>' : '<details>', `<summary>${caption}</summary>`, '']
-  for (const { name, status, time, result, depth, flow } of rows) {
-    const title = flow ? '**' + name + '**' : '`' + name + '`'
-    const icon = status ? icons[status] : '○'
-    const note = status ? result : 'Interrupted'
-    const body = [icon + ' ' + title, note, time].filter(Boolean).join(' · ')
-    lines.push('  '.repeat(depth) + '- ' + body)
+  const lines = [open ? '<details open>' : '<details>', `<summary>${caption}</summary>`, '', '~~~text']
+  const entries = rows.map(({ path, name, status, time, result, depth, flow }) => {
+    const prefix = depth ? '   '.repeat(depth) : path ? path.padStart(2, '0') + '  ' : ''
+    const icon = flow && status === 'done' ? '' : (icons[status] ?? '○') + ' '
+    const title = prefix + icon + name
+    // Keep the full change breakdown in the headline.
+    let note = status ? result : 'Interrupted'
+    if (name === 'deploy' && status === 'done' && /^\d+ components? · /.test(note)) {
+      note = note.split(' · ')[0]
+    }
+    if (flow && status === 'failed' && rows.some(child =>
+      child.path.startsWith(path + '/') && child.status === 'failed' && child.result === note)) note = ''
+    return { title, note, time, depth }
+  })
+  const column = Math.min(38, entries.reduce((width, row) => Math.max(width, row.title.length + 3), 0))
+  for (const [index, { title, note, time, depth }] of entries.entries()) {
+    if (index && !depth) lines.push('')
+    const split = note && (title.length >= column || column + note.length > 61)
+    const body = note && !split ? title.padEnd(column) + note : title
+    lines.push(time ? body + space(70 - body.length - time.length) + time : body)
+    if (split) lines.push(' '.repeat(depth * 3 + 2) + note)
   }
-  return [...lines, '', '</details>', '']
+  return [...lines, '~~~', '', '</details>', '']
 }
 
 export class Report {
@@ -184,8 +198,8 @@ export class Report {
     const rows = [...this.rows.values()]
     const subject = titles.get(this.title) ?? '`' + this.title + '`'
     const verb = !success ? 'failed' : subject.endsWith('validation') ? 'passed' : 'completed'
-    const heading = (success ? '✅ ' : '❌ ') + subject + ' ' + verb
-    const markdown = ['## ' + heading + (time ? ' in ' + time : ''), '']
+    const heading = (success ? '✓ ' : '× ') + subject + ' ' + verb
+    const markdown = ['### ' + heading + (time ? ' in ' + time : ''), '']
     if (!success && !this.errors.size) this.errors.add(diagnosis(end?.error) || 'Nimba could not complete the run. Check the failed step in the job log.')
     for (const error of this.errors) markdown.push('> **' + error + '**', '')
     const results = highlights(rows)

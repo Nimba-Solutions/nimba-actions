@@ -81,11 +81,19 @@ else {
     assert.match(ok.summary, /Source validation passed in 59s/)
     assert.match(ok.summary, /\*\*147 Apex tests passed\*\* · \*\*45 components deployed\*\* \(44 created, 1 updated\)[\s\S]*<details>/)
     assert.match(ok.summary, /Task details · 8 done · 2 skipped/)
-    assert.doesNotMatch(ok.summary, /\| Step |<details open>/)
+    assert.doesNotMatch(ok.summary, /\| Step |<details open>|^- |^-?\s*[-*] /m)
+    const body = ok.summary.split('~~~text\n')[1].split('\n~~~')[0]
+    assert.match(body, /01  dependencies +12ms\n   ✓ update_dependencies/)
+    assert.match(body, /\n\n02  deploy_unmanaged/)
+    assert.doesNotMatch(body, /[`|*]/)
+    for (const line of body.split('\n')) {
+      if (/\d(m?s)$/.test(line)) assert.equal(line.length, 70, line)
+    }
     const bad = run(inputs, { SAMPLE_FAILURE: '1' })
     assert.equal(bad.status, 1)
     assert.match(bad.log, /::error::deploy · ApexClass AccountService:42:7/)
     assert.match(bad.summary, /Undefined variable[\s\S]*<details open>/)
+    assert.equal(bad.summary.match(/Undefined variable/g).length, 2)
     assert.doesNotMatch(bad.summary, /components deployed/)
     assert.doesNotMatch(bad.log, /Completed/)
   })
@@ -97,7 +105,7 @@ else {
     }, { MOCK_OUTPUTS: JSON.stringify(values) })
     assert.equal(result.status, 0, result.log)
     assert.match(result.log, /Task\s+15ms/)
-    assert.match(result.summary, /✓ `Task` · 15ms/)
+    assert.match(result.summary, /✓ Task +15ms/)
     assert.match(result.summary, /Package version 04t.*1\.4\.0\.2[\s\S]*<details>/)
     assert.deepEqual(result.args, [
       'flow', 'run', 'ci_build_unlocked', '--json', '--no-prompt', '--org', 'hub', '--package-hub-id', hub,
