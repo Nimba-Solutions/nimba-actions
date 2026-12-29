@@ -167,6 +167,24 @@ class Guards(unittest.TestCase):
                 self.assertNotIn("--source", run.call_args.args[0])
                 self.assertNotIn("--patch", run.call_args.args[0])
 
+    def test_diagnostics_keep_private_output_out_of_logs(self):
+        stream = io.BytesIO(b"private prompt\nslot print_timing: id 0 | prompt eval time = 10 ms / 22 tokens\n"
+                            b"slot print_timing: id 0 | eval time = 30.1 ms / 12 tokens (private response)\n")
+        with patch("sys.stdout", new_callable=io.StringIO) as output:
+            local_model.report_timings(stream)
+        self.assertIn("generated 12 tokens", output.getvalue())
+        self.assertNotIn("private", output.getvalue())
+        self.assertNotIn("22 tokens", output.getvalue())
+        env = dict(RECOVERY_DIR=str(self.dir), NIMBA_CLI=str(self.dir / "cli"), NIMBA_AI_MODE="repair",
+                   NIMBA_AI_PROVIDER="openai", NIMBA_AI_KEY="private-key", PATH="path")
+        with patch.dict(os.environ, env, clear=True), patch.object(recovery.subprocess, "run") as run:
+            run.side_effect = recovery.subprocess.TimeoutExpired("private", 480)
+            with self.assertRaisesRegex(recovery.DiagnosisError, "480-second"):
+                recovery.diagnose()
+            run.side_effect = recovery.subprocess.CalledProcessError(1, "private")
+            with self.assertRaisesRegex(recovery.DiagnosisError, "code 1"):
+                recovery.diagnose()
+
     def test_fetch_only_the_pr_head_without_checkout(self):
         with patch.dict(os.environ, {"GH_TOKEN": "private-token", "GITHUB_REPOSITORY": "owner/app"}), \
                 patch.object(recovery.subprocess, "run") as git:

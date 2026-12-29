@@ -2,6 +2,7 @@
 
 import hashlib
 import http.client
+import re
 import secrets
 import socket
 import subprocess
@@ -54,12 +55,23 @@ def ready(process, port):
     raise RuntimeError("Local inference did not start.")
 
 
+def report_timings(stream):
+    stream.seek(0)
+    count = 0
+    for line in stream:
+        match = re.search(rb"slot print_timing:.*\|\s+eval time\s*=\s*([0-9.]{1,16}) ms /\s*(\d{1,8}) tokens", line)
+        if match:
+            count += 1
+            print(f"Qwen response {count} generated {int(match[2])} tokens in {match[1].decode()} ms.", flush=True)
+    print(f"Qwen reported {count} completed responses.", flush=True)
+
+
 @contextmanager
 def local_model(temp):
     weights = Path(temp) / "nimba-qwen3-4b.gguf"
     print("Checking Qwen3 4B weights and llama.cpp on the runner.", flush=True)
     fetch(MODEL_URL, MODEL_SHA, weights)
-    with tempfile.TemporaryDirectory(dir=temp) as tmp:
+    with tempfile.TemporaryDirectory(dir=temp) as tmp, tempfile.TemporaryFile(dir=tmp) as timings:
         root = Path(tmp)
         archive = root / "server.tar.gz"
         fetch(SERVER_URL, SERVER_SHA, archive)
@@ -75,7 +87,7 @@ def local_model(temp):
                 "--host", "127.0.0.1", "--port", str(port), "--no-webui", "--no-cache-prompt",
                 "--temp", "0", "--seed", "42", "-c", "8192", "-np", "1"]
         process = subprocess.Popen(args, cwd=root, env={**SYSTEM, "LD_LIBRARY_PATH": tmp},
-                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=timings)
         try:
             ready(process, port)
             print("Qwen3 4B is ready on this runner.", flush=True)
@@ -89,6 +101,7 @@ def local_model(temp):
                 except subprocess.TimeoutExpired:
                     process.kill()
                     process.wait()
+            report_timings(timings)
 
 
 @contextmanager

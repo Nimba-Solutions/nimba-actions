@@ -87,6 +87,10 @@ def summary(result, report):
     return f"### Source validation diagnosis\n\n<pre>{safe}</pre>\n\nEvidence: {', '.join(evidence)}.\n"
 
 
+class DiagnosisError(Exception):
+    pass
+
+
 def diagnose():
     env = os.environ
     directory = Path(env["RECOVERY_DIR"])
@@ -100,8 +104,14 @@ def diagnose():
     with provider(env) as model:
         key = model["NIMBA_AI_KEY"]
         settings = dict(model, PATH=env["PATH"], NIMBA_AI_MODE=env["NIMBA_AI_MODE"])
-        execution = subprocess.run(args, cwd=directory, env=settings, stdout=subprocess.PIPE,
-                                   stderr=subprocess.DEVNULL, timeout=480, check=True)
+        try:
+            execution = subprocess.run(args, cwd=directory, env=settings, stdout=subprocess.PIPE,
+                                       stderr=subprocess.DEVNULL, timeout=480, check=True)
+        except subprocess.TimeoutExpired:
+            raise DiagnosisError("The recovery CLI exceeded its 480-second limit.") from None
+        except subprocess.CalledProcessError as error:
+            raise DiagnosisError(f"The recovery CLI exited with code {error.returncode} before returning a result.") from None
+    print("The recovery CLI finished. Checking the diagnosis and any proposed patch.", flush=True)
     require(len(execution.stdout) <= MAX_JSON and key.encode() not in execution.stdout)
     result = json.loads(execution.stdout)
     rendered = summary(result, json.loads(failure.read_text()))
@@ -135,6 +145,9 @@ def publish():
 if __name__ == "__main__":
     try:
         {"verify": verify, "diagnose": diagnose, "publish": publish}[sys.argv[1]]()
+    except DiagnosisError as error:
+        print(f"::error::{error}")
+        sys.exit(1)
     except IncompleteReport:
         print("::error::The source report lacks complete evidence. No model request was made.")
         sys.exit(1)
