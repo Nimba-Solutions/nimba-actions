@@ -15,11 +15,3 @@ jobs:
           package-manager-cache: false
       - run: npm test
       - run: /usr/bin/python3 tests/workflows.py
-      - name: Label the example in the job summary
-        run: echo '**Preview with simulated data**' >> "$GITHUB_STEP_SUMMARY"
-      - name: Preview a simulated flow with sample data
-        uses: ./run
-        env:
-          NIMBA_CLI: ${{ github.workspace }}/tests/sample.mjs
-        with:
-          flow: ci_validate_source

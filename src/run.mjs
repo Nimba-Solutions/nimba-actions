@@ -90,7 +90,10 @@ async function publish(requested, values) {
     return name + '=' + (typeof value === 'string' ? value : JSON.stringify(value)) + '\n'
   })
   if (lines.length) await appendFile(process.env.GITHUB_OUTPUT, lines.join(''))
-  if (values['version-id']) summary.push('', 'Package version ' + values['version-id'] + (values['version-number'] ? ' · ' + values['version-number'] : ''))
+  if (values['version-id']) {
+    const version = values['version-number'] ? ' ' + values['version-number'] : ''
+    summary.push('📦 **Package version' + version + '** &nbsp; `' + values['version-id'] + '`')
+  }
 }
 
 try {

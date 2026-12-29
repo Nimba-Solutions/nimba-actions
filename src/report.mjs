@@ -65,20 +65,22 @@ function highlights(rows) {
     if (status !== 'done') continue
     const tests = /^(\d+) tests? passed$/.exec(result)
     if (name === 'run_tests' && tests) {
-      results.unshift(`**${tests[1]} Apex ${tests[1] === '1' ? 'test' : 'tests'} passed**`)
+      results.unshift(`🧪 **${tests[1]}** Apex ${tests[1] === '1' ? 'test' : 'tests'} passed`)
     }
     const [components, ...changes] = result.split(' · ')
     if (name === 'deploy' && /^\d+ components?$/.test(components)) {
       const deployed = changes.some(change => /^\d+ (created|updated|deleted)$/.test(change))
-      results.push(`**${components}${deployed ? ' deployed' : ''}**` + (changes.length ? ' (' + changes.join(', ') + ')' : ''))
+      const count = components.replace(/^\d+/, '**$&**')
+      const breakdown = changes.length ? ' &nbsp; <sub>' + changes.join(' · ') + '</sub>' : ''
+      results.push(`📦 ${count}${deployed ? ' deployed' : ''}${breakdown}`)
     }
   }
-  return results.join(' · ')
+  return results.join(' &nbsp; · &nbsp; ')
 }
 
 function taskDetails(rows, counts, open) {
   if (!rows.length) return []
-  const caption = ['Task details', counts].filter(Boolean).join(' · ')
+  const caption = '<strong>Task details</strong>' + (counts ? ' &nbsp; <sub>' + counts + '</sub>' : '')
   const lines = [open ? '<details open>' : '<details>', `<summary>${caption}</summary>`, '', '~~~text']
   const entries = rows.map(({ path, name, status, time, result, depth, flow }) => {
     const prefix = depth ? '   '.repeat(depth) : path ? path.padStart(2, '0') + '  ' : ''
@@ -198,10 +200,15 @@ export class Report {
     const rows = [...this.rows.values()]
     const subject = titles.get(this.title) ?? '`' + this.title + '`'
     const verb = !success ? 'failed' : subject.endsWith('validation') ? 'passed' : 'completed'
-    const heading = (success ? '✓ ' : '× ') + subject + ' ' + verb
+    const badge = !success ? '❌' : this.errors.size ? '⚠️' : '✅'
+    const heading = badge + ' ' + subject + ' ' + verb
     const markdown = ['### ' + heading + (time ? ' in ' + time : ''), '']
     if (!success && !this.errors.size) this.errors.add(diagnosis(end?.error) || 'Nimba could not complete the run. Check the failed step in the job log.')
-    for (const error of this.errors) markdown.push('> **' + error + '**', '')
+    if (this.errors.size) {
+      markdown.push(success ? '> **Ignored failures**' : '> **Failure details**')
+      for (const error of this.errors) markdown.push('>', '> ' + error)
+      markdown.push('')
+    }
     const results = highlights(rows)
     if (results) markdown.push(results, '')
     if (extra.length) markdown.push(...extra, '')
