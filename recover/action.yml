@@ -41,12 +41,6 @@ runs:
         version: ${{ inputs.version }}
         sha256: ${{ inputs.sha256 }}
         sf-version: '2.162.7'
-    - name: Cache Qwen weights
-      if: inputs.provider == 'local'
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: ${{ runner.temp }}/nimba-qwen3-4b.gguf
-        key: nimba-qwen3-4b-3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597
     - name: Diagnose the validated evidence
       shell: bash
       env:
