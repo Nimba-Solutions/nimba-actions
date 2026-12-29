@@ -15,3 +15,9 @@ jobs:
           package-manager-cache: false
       - run: npm test
       - run: /usr/bin/python3 tests/workflows.py
+      - name: Preview a simulated flow with sample data
+        uses: ./run
+        env:
+          NIMBA_CLI: ${{ github.workspace }}/tests/sample.mjs
+        with:
+          flow: simulated_validation

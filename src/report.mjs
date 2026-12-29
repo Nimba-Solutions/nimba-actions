@@ -1,0 +1,156 @@
+import { stripVTControlCharacters } from 'node:util'
+
+const tones = { done: 32, skipped: 90, failed: 31, ignored: 33, active: 36, title: 1 }
+const icons = { done: '✓', skipped: '–', failed: '×', ignored: '!', active: '◉' }
+const paint = (tone, text) => process.env.GITHUB_ACTIONS === 'true' && !process.env.NO_COLOR
+  ? `\x1b[${tones[tone]}m${text}\x1b[0m` : text
+const muted = text => paint('skipped', text)
+const rule = '─'.repeat(84)
+const label = (name, fallback) => typeof name === 'string' && /^[a-zA-Z][a-zA-Z0-9_]{0,80}$/.test(name) ? name : fallback
+const pathOf = row => typeof row.path === 'string' && /^\d+(?:\/\d+){0,30}$/.test(row.path) ? row.path : ''
+const length = text => stripVTControlCharacters(text).length
+const space = n => ' '.repeat(Math.max(2, n))
+
+function duration(ms) {
+  if (!Number.isSafeInteger(ms) || ms < 0) return ''
+  if (ms < 1000) return ms + 'ms'
+  const seconds = Math.round(ms / 1000)
+  if (ms < 10000) return (ms / 1000).toFixed(1) + 's'
+  return seconds < 60 ? seconds + 's' : Math.floor(seconds / 60) + 'm ' + seconds % 60 + 's'
+}
+
+function line(left, result = '', time = '') {
+  const body = result ? left + space(36 - length(left)) + muted(result) : left
+  console.log(time ? body + space(84 - length(body) - time.length) + muted(time) : body)
+}
+
+// Public logs only receive known summaries and structured portions of errors.
+function detail(row) {
+  const value = row.summary
+  if (value === 'No changes' || typeof value === 'string' && /^\d+ components? · \d+ bundles$/.test(value)) return value
+  if (typeof value === 'string' && value.length <= 90 && /^(?:No (?:dependencies|bundles|dataset|snapshot)|Admin updated|\d+ (?:members?|components?|dependencies|dependency|skipped)|\d+ (?:created|updated|deleted)(?: · \d+ (?:created|updated|deleted)){0,2})$/.test(value)) return value
+  const tests = /^(\d+) tests passed\.$/.exec(row.message)
+  if (tests) return tests[1] + ' tests passed'
+  if (row.message === 'Coverage was not checked, because the org has the managed package.') return 'Coverage skipped'
+  return ''
+}
+
+function diagnosis(text) {
+  if (typeof text !== 'string') return ''
+  const notes = new Set()
+  for (const part of text.split('\n', 30)) {
+    const coverage = /^The org has (\d+)% coverage and needs (\d+)%\.$/.exec(part)
+    const tests = /^(\d+) of (\d+) tests failed\.$/.exec(part)
+    const component = /^(ApexClass|ApexTrigger|LightningComponentBundle) ([\w.]{1,90}:\d+(?::\d+)?): /.exec(part)
+    const method = /^(\w{1,80}\.\w{1,80}): /.exec(part)
+    if (coverage) notes.add(coverage[1] + '% coverage · ' + coverage[2] + '% required')
+    if (tests) notes.add(tests[1] + ' of ' + tests[2] + ' tests failed')
+    if (component) notes.add(component[1] + ' ' + component[2] + (/Variable does not exist: \w+\.?$/.test(part) ? ' · Undefined variable' : ''))
+    if (method && /^\d+ of \d+ tests failed\./.test(text)) notes.add(method[1])
+  }
+  return [...notes].join(' · ')
+}
+
+export class Report {
+  rows = new Map()
+  group = ''
+  title = 'Nimba'
+  errors = new Set()
+  pending = new Map()
+
+  start(name) {
+    this.title = label(name, 'Nimba')
+    const project = process.env.GITHUB_REPOSITORY?.split('/')[1]
+    const repo = project && /^[\w.-]+$/.test(project) ? '  ' + muted(project) : ''
+    line(paint('active', '◆ ' + this.title) + repo, '', new Date().toISOString().slice(11, 19) + ' UTC')
+    console.log(muted(rule))
+  }
+
+  close() {
+    if (this.group) console.log('::endgroup::')
+    this.group = ''
+  }
+
+  event(row) {
+    if (row.event === 'org' && ['scratch', 'persistent'].includes(row.kind)) {
+      console.log(muted('  ' + row.kind + ' org'))
+      return
+    }
+    const path = pathOf(row)
+    const current = this.rows.get(path)
+    if (row.event === 'message') {
+      if (!current || current.status) return
+      const result = detail(row)
+      if (result) current.result = (row.appendSummary && current.result ? current.result + ' · ' + result : result).slice(0, 120)
+      if (Number.isFinite(row.progress) && row.progress >= 0 && row.progress <= 1) {
+        const percent = Math.round(row.progress * 100)
+        if (percent >= current.next && percent < 100) {
+          const bars = Math.round(percent / 5)
+          line('      ' + paint('active', current.name), '━'.repeat(bars) + '─'.repeat(20 - bars), percent + '%')
+          current.next = percent + 20
+        }
+      }
+      return
+    }
+    if (!['step.start', 'step.end'].includes(row.event)) return
+    const flow = row.kind === 'flow'
+    const name = label(row.name, flow ? 'Flow' : 'Task')
+    const depth = path ? path.split('/').length - 1 : 0
+    const prefix = depth ? '   '.repeat(depth) : path ? muted(path.padStart(2, '0')) + '  ' : ''
+    const entry = { path, name, flow, depth, result: '', next: 1 }
+    if (row.event === 'step.start') {
+      this.rows.set(path, entry)
+      clearTimeout(this.pending.get(path))
+      if (!flow) {
+        const timer = setTimeout(() => line(prefix + paint('active', '◉ ' + name), 'Running'), 5000)
+        this.pending.set(path, timer.unref())
+      }
+      if (flow && !depth && path) {
+        this.close()
+        this.group = path
+        console.log('::group::' + path.padStart(2, '0') + '  ' + name)
+      } else if (flow) line(prefix + paint('title', name))
+      return
+    }
+    const status = row.status
+    clearTimeout(this.pending.get(path))
+    this.pending.delete(path)
+    if (!Object.hasOwn(icons, status) || status === 'active') return
+    const item = current ?? entry
+    this.rows.set(path, item)
+    item.status = status
+    item.time = status === 'skipped' ? '' : duration(row.durationMs)
+    if (status === 'skipped') item.result = String(row.reason).startsWith('Condition') ? 'Condition not met' : 'Skipped'
+    if (status === 'failed' || status === 'ignored') {
+      item.result = diagnosis(row.reason) || (status === 'ignored' ? 'Ignored failure' : 'Failed')
+      if (!flow || !this.errors.size) this.errors.add(name + ' · ' + item.result)
+    }
+    if (this.group === path) this.close()
+    const title = flow ? paint('title', name) : status === 'skipped' ? muted(name) : name
+    line(prefix + paint(status, icons[status]) + ' ' + title, item.result, item.time)
+    if (status === 'failed' && !flow) console.log('::error::' + name + ' · ' + item.result)
+  }
+
+  finish(success, end, extra = []) {
+    for (const timer of this.pending.values()) clearTimeout(timer)
+    this.close()
+    const counts = ['done', 'skipped', 'failed', 'ignored'].flatMap(key => {
+      const n = end?.counts?.[key]
+      return Number.isSafeInteger(n) && n > 0 ? [n + ' ' + key] : []
+    }).join(' · ')
+    const title = (success ? '✓ Completed ' : '× Failed ') + this.title
+    const time = duration(end?.durationMs)
+    console.log(muted(rule))
+    line(paint(success ? 'done' : 'failed', title), counts, time)
+    const markdown = ['### ' + title, '', [time, counts].filter(Boolean).join(' · '), '']
+    if (!success && !this.errors.size) this.errors.add(diagnosis(end?.error) || 'Nimba could not complete the run. Check the failed step in the job log.')
+    for (const error of this.errors) markdown.push('> **' + error + '**', '')
+    if (this.rows.size) markdown.push('| Step | Task or flow | Status | Result | Time |', '|---|---|---|---|---:|')
+    for (const item of this.rows.values()) {
+      const { path, name, status, result, time, flow, depth } = item
+      const task = '&emsp;'.repeat(depth) + (flow ? '**' + name + '**' : '`' + name + '`')
+      markdown.push(`| ${path} | ${task} | ${status ? icons[status] + ' ' + status : 'Interrupted'} | ${result} | ${time || ''} |`)
+    }
+    return [...markdown, ...extra, ''].join('\n')
+  }
+}

@@ -51,7 +51,6 @@ function run(inputs, env = {}) {
     const log = result.stdout + result.stderr
     const summary = readFileSync(join(cwd, 'summary'), 'utf8')
     assert.doesNotMatch(summary, /private-value/)
-    if (result.status === 0) assert.match(summary, /Step 1\/2.*done.*15 ms/)
     assert.doesNotMatch(log, /private-value/)
     const output = readFileSync(file, 'utf8')
     if (result.status !== 0) {
@@ -61,7 +60,7 @@ function run(inputs, env = {}) {
     const read = name => {
       try { return readFileSync(join(cwd, name), 'utf8') } catch (error) { if (error.code !== 'ENOENT') throw error }
     }
-    return { status: result.status, log, output, args: JSON.parse(read('args') ?? 'null'), deleted: read('deleted') }
+    return { status: result.status, log, summary, output, args: JSON.parse(read('args') ?? 'null'), deleted: read('deleted') }
   } finally {
     rmSync(cwd, { recursive: true, force: true })
   }
@@ -69,6 +68,24 @@ function run(inputs, env = {}) {
 
 if (process.env.MOCK_CLI) mockCli()
 else {
+  test('renders grouped logs and a hierarchical summary without raw messages or org identity', () => {
+    const inputs = { NIMBA_CLI: join(import.meta.dirname, 'sample.mjs'), NIMBA_FLOW: 'simulated_validation' }
+    const ok = run(inputs, { GITHUB_ACTIONS: 'true' })
+    assert.equal(ok.status, 0, ok.log)
+    assert.match(ok.log, /::group::02  deploy_unmanaged/)
+    assert.equal(ok.log.match(/::endgroup::/g).length, 2)
+    assert.match(ok.log, /53%/)
+    assert.doesNotMatch(ok.log, /54%/)
+    assert.match(ok.log, /45 components · 6 updated/)
+    assert.match(ok.summary, /dependencies[\s\S]*update_dependencies[\s\S]*Condition not met/)
+    assert.match(ok.summary, /42 tests passed/)
+    assert.match(ok.summary, /32s · 6 done · 1 skipped/)
+    const bad = run(inputs, { SAMPLE_FAILURE: '1' })
+    assert.equal(bad.status, 1)
+    assert.match(bad.log, /::error::deploy · ApexClass AccountService:42:7/)
+    assert.match(bad.summary, /Undefined variable/)
+    assert.doesNotMatch(bad.log, /Completed/)
+  })
   test('runs a flow with typed overrides, scoped approval and selected package outputs', () => {
     const result = run({
       NIMBA_FLOW: 'ci_build_unlocked', NIMBA_ORG: 'hub', NIMBA_PACKAGE_HUB_ID: hub,
@@ -76,7 +93,8 @@ else {
       NIMBA_OUTPUTS: JSON.stringify(fields),
     }, { MOCK_OUTPUTS: JSON.stringify(values) })
     assert.equal(result.status, 0, result.log)
-    assert.match(result.log, /Step 1\/2 done \(15 ms\)/)
+    assert.match(result.log, /Task\s+15ms/)
+    assert.match(result.summary, /1\/2.*done.*15ms/)
     assert.deepEqual(result.args, [
       'flow', 'run', 'ci_build_unlocked', '--json', '--no-prompt', '--org', 'hub', '--package-hub-id', hub,
       '-o', 'build.check=true', '-o', 'build.names=["a","b"]', '-o', 'build.name=private-value & exit 1',

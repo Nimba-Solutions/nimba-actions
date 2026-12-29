@@ -1,3 +1,4 @@
+import { Report } from './report.mjs'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { appendFile } from 'node:fs/promises'
@@ -55,21 +56,14 @@ function inputs(env) {
 }
 
 const summary = []
-function reportStep(row) {
-  if (!['done', 'skipped', 'ignored', 'failed'].includes(row.status)) return
-  const step = typeof row.path === 'string' && /^\d+(?:\/\d+)*$/.test(row.path) ? 'Step ' + row.path : 'Task'
-  const time = Number.isSafeInteger(row.durationMs) && row.durationMs >= 0 ? ` (${row.durationMs} ms)` : ''
-  console.log(`${step} ${row.status}${time}`)
-  const task = /^[a-zA-Z][a-zA-Z0-9_]{0,80}$/.test(row.name) ? row.name : ''
-  summary.push(`| ${step} | ${task} | ${row.status} | ${time.slice(2, -1)} |`)
-}
-
+const report = new Report()
+let end
 async function run(args) {
+  report.start(args[3])
   const env = { ...process.env }
   for (const key of ['GITHUB_OUTPUT', 'GITHUB_ENV', 'GITHUB_PATH', 'GITHUB_STEP_SUMMARY', 'NIMBA_OPTIONS', 'NIMBA_OUTPUTS']) delete env[key]
   const child = spawn(process.execPath, args, { env, stdio: ['ignore', 'pipe', 'ignore'] })
   const lines = createInterface({ input: child.stdout, crlfDelay: Infinity })
-  let end
   let invalid = false
   // Drain the stream even on invalid output so the CLI can finish scratch org cleanup.
   lines.on('line', line => {
@@ -77,7 +71,7 @@ async function run(args) {
     try {
       const row = JSON.parse(line)
       if (end || typeof row?.event !== 'string') invalid = true
-      if (row.event === 'step.end') reportStep(row)
+      if (!end) report.event(row)
       if (row.event === 'run.end') end = row
     } catch {
       invalid = true
@@ -102,13 +96,11 @@ async function publish(requested, values) {
 try {
   const { args, outputs } = inputs(process.env)
   await publish(outputs, await run(args))
-  console.log('Nimba completed successfully.')
 } catch (error) {
+  report.close()
   console.error('::error::' + (error instanceof InputError ? error.message : 'Nimba failed or returned invalid outputs.'))
   process.exitCode = 1
 } finally {
-  if (process.env.GITHUB_STEP_SUMMARY) {
-    const heading = process.exitCode ? '### Nimba failed' : '### Nimba completed'
-    await appendFile(process.env.GITHUB_STEP_SUMMARY, [heading, '', '| Step | Task or flow | Result | Time |', '|---|---|---|---:|', ...summary, ''].join('\n'))
-  }
+  const markdown = report.finish(!process.exitCode, end, summary)
+  if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, markdown)
 }
