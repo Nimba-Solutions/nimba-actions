@@ -2,6 +2,8 @@ name: Build and test an unlocked beta
 on:
   workflow_call:
     secrets:
+      DEV_HUB_AUTH_URL:
+        required: false
       BETA_AUTH_URL:
         required: false
       NIMBA_RUNTIME_TOKEN:
@@ -26,24 +28,71 @@ concurrency:
 
 jobs:
   build:
-    name: Dev Hub
-    uses: ./.github/workflows/run.yml
-    secrets:
-      DEV_HUB_AUTH_URL: ${{ secrets.BETA_AUTH_URL }}
-      NIMBA_RUNTIME_TOKEN: ${{ secrets.NIMBA_RUNTIME_TOKEN }}
-    with:
-      operation: beta
+    name: Build unlocked beta
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    environment: nimba-beta
+    outputs:
+      version-id: ${{ steps.build.outputs.version-id }}
+      version-number: ${{ steps.build.outputs.version-number }}
+      package-id: ${{ steps.build.outputs.package-id }}
+      dependencies: ${{ steps.build.outputs.dependencies }}
+    steps:
+      - name: Prepare Nimba and sign in to the Dev Hub
+        uses: Nimba-Solutions/nimba-actions/prepare@v0.1.0-beta.4
+        with:
+          operation: beta
+          version: ${{ vars.NIMBA_VERSION }}
+          sha256: ${{ vars.NIMBA_SHA256 }}
+          runtime-token: ${{ secrets.NIMBA_RUNTIME_TOKEN }}
+          auth-url: ${{ secrets.DEV_HUB_AUTH_URL || secrets.BETA_AUTH_URL }}
+          hub-id: ${{ vars.NIMBA_HUB_ID }}
+      - name: Create the unlocked package version
+        id: build
+        uses: Nimba-Solutions/nimba-actions/run@v0.1.0-beta.4
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        with:
+          flow: ci_build_unlocked
+          org: devhub
+          package-hub-id: ${{ vars.NIMBA_HUB_ID }}
+          outputs: >-
+            {"version-id":"1.subscriber_package_version_id","package-id":"1.package_id","version-number":"1.version_number","dependencies":"1.dependencies"}
+
   install:
-    name: Scratch org
+    name: Install and test beta ${{ needs.build.outputs.version-number }}
     needs: build
-    uses: ./.github/workflows/run.yml
-    secrets:
-      NIMBA_RUNTIME_TOKEN: ${{ secrets.NIMBA_RUNTIME_TOKEN }}
-      DEV_HUB_AUTH_URL: ${{ secrets.VALIDATION_AUTH_URL }}
-    with:
-      operation: test
-      version-id: ${{ needs.build.outputs.version-id }}
-      dependencies: ${{ needs.build.outputs.dependencies }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    environment: nimba-validation
+    steps:
+      - name: Prepare Nimba and sign in to the Dev Hub
+        uses: Nimba-Solutions/nimba-actions/prepare@v0.1.0-beta.4
+        with:
+          operation: test
+          version: ${{ vars.NIMBA_VERSION }}
+          sha256: ${{ vars.NIMBA_SHA256 }}
+          runtime-token: ${{ secrets.NIMBA_RUNTIME_TOKEN }}
+          auth-url: ${{ secrets.DEV_HUB_AUTH_URL || secrets.VALIDATION_AUTH_URL }}
+          reviewed-prs: ${{ vars.NIMBA_REVIEWED_PRS }}
+          version-id: ${{ needs.build.outputs.version-id }}
+          dependencies: ${{ needs.build.outputs.dependencies }}
+      - name: Create a scratch org
+        id: scratch
+        run: node "$NIMBA_CLI" org create release
+      - name: Install the package and run Apex tests
+        uses: Nimba-Solutions/nimba-actions/run@v0.1.0-beta.4
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        with:
+          flow: ci_test_package
+          org: release
+          options: >-
+            {"install_managed.version":${{ toJSON(needs.build.outputs.version-id) }},"update_dependencies.dependencies":${{ needs.build.outputs.dependencies }}}
+      - name: Delete the scratch org
+        if: always() && steps.scratch.outcome != 'skipped'
+        run: node "$NIMBA_CLI" org delete release
+
   record:
     name: Save tested beta for promotion
     needs: [build, install]
@@ -62,12 +111,27 @@ jobs:
           set -eu
           [[ "$VERSION" =~ ^04t[a-zA-Z0-9]{12}([a-zA-Z0-9]{3})?$ ]] || exit 1
           [[ "$PACKAGE" =~ ^0Ho[a-zA-Z0-9]{12}([a-zA-Z0-9]{3})?$ ]] || exit 1
+          [[ "$NUMBER" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
           jq -n '{repository:env.GITHUB_REPOSITORY, sha:env.GITHUB_SHA, run:env.GITHUB_RUN_ID, package:env.PACKAGE, version:env.VERSION, number:env.NUMBER, dependencies:(env.DEPS|fromjson)}' > beta.json
           echo "id=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "Tested **$NUMBER** ($VERSION) from $GITHUB_SHA in run $GITHUB_RUN_ID." >> "$GITHUB_STEP_SUMMARY"
       - name: Upload the tested beta record
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tested-beta-${{ github.run_attempt }}
           path: beta.json
           if-no-files-found: error
+      - name: Show installation link and promotion inputs
+        env:
+          NUMBER: ${{ needs.build.outputs.version-number }}
+          VERSION: ${{ steps.record.outputs.id }}
+        run: |
+          {
+            echo "### ✅ Beta $NUMBER passed scratch validation"
+            echo
+            echo "[Install in a sandbox or scratch org](https://test.salesforce.com/packaging/installPackage.apexp?p0=$VERSION)"
+            echo
+            echo 'Use these inputs to reinstall or promote this version.'
+            echo
+            printf '%s **Beta run ID** &nbsp; <code>%s</code>\n' '-' "$GITHUB_RUN_ID"
+            printf '%s **Version ID** &nbsp; <code>%s</code>\n' '-' "$VERSION"
+          } >> "$GITHUB_STEP_SUMMARY"

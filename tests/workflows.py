@@ -18,30 +18,86 @@ def steps(workflow, job):
     return jobs(workflow)[job]["steps"]
 
 
+root = Path(__file__).resolve().parents[1]
+prefix = "Nimba-Solutions/nimba-actions/"
+prepare = yaml.safe_load((root / "prepare/action.yml").read_text())["runs"]["steps"]
 refs = set()
-for workflow in ("feature", "beta", "install", "promote", "run"):
+
+
+def check_action(step):
+    action = step.get("uses", "")
+    if not action.startswith(prefix):
+        return
+    path, ref = action[len(prefix):].split("@")
+    refs.add(ref)
+    spec = yaml.safe_load((root / path / "action.yml").read_text())["inputs"]
+    supplied = step.get("with", {})
+    assert set(supplied) <= set(spec), action
+    assert all(key in supplied for key, value in spec.items() if value.get("required")), action
+
+
+for step in prepare:
+    check_action(step)
+    assert step["name"]
+assert prepare[-1]["with"]["persist-credentials"] is False
+assert prepare[-1]["with"]["ref"] == "${{ github.sha }}"
+
+for workflow in ("feature", "beta", "install", "promote"):
     names = set()
     for key, job in jobs(workflow).items():
         name = job.get("name", "").strip()
         assert name and name.lower() != key and name not in names, (workflow, key)
         names.add(name)
         if "uses" in job:
-            secrets = job["secrets"]
-            assert secrets["NIMBA_RUNTIME_TOKEN"] == "${{ secrets.NIMBA_RUNTIME_TOKEN }}"
-            if job["uses"].endswith("/run.yml"):
-                expected = "BETA_AUTH_URL" if job["with"]["operation"] == "beta" else "VALIDATION_AUTH_URL"
-                assert secrets["DEV_HUB_AUTH_URL"] == "${{ secrets." + expected + " }}"
-            else:
-                assert secrets["VALIDATION_AUTH_URL"] == "${{ secrets.VALIDATION_AUTH_URL }}"
+            assert (workflow, key) == ("promote", "test")
+            assert job["uses"] == "./.github/workflows/install.yml"
+            assert job["secrets"] == {k: "${{ secrets." + k + " }}" for k in
+                                      ("NIMBA_RUNTIME_TOKEN", "VALIDATION_AUTH_URL")}
         for step in job.get("steps", []):
-            action = step.get("uses", "")
-            if action.startswith("Nimba-Solutions/nimba-actions/"):
-                refs.add(action.split("@")[1])
+            assert step["name"], (workflow, key)
+            check_action(step)
 assert len(refs) == 1 and next(iter(refs)).startswith("v"), refs
 
-for label in ("Build unlocked beta", "Build feature package", "Deploy source and run Apex tests",
-              "Install package and run Apex tests"):
-    assert label in jobs("run")["run"]["name"], label
+
+def check_job(workflow, key, operation, flow, org, environment):
+    job = jobs(workflow)[key]
+    assert job["environment"] == environment
+    items = job["steps"]
+    setup, = [s for s in items if s.get("uses", "").startswith(prefix + "prepare@")]
+    action, = [s for s in items if s.get("uses", "").startswith(prefix + "run@")]
+    assert setup["with"]["operation"] == operation
+    assert setup["with"]["runtime-token"] == "${{ secrets.NIMBA_RUNTIME_TOKEN }}"
+    assert (action["with"]["flow"], action["with"]["org"]) == (flow, org)
+    assert all("if" not in s for s in items[:-1])
+    if org == "devhub":
+        assert items[-1] == action and "if" not in action
+        assert len(items) == (3 if operation == "promote" else 2)
+        assert action["with"]["package-hub-id"] == setup["with"]["hub-id"] == "${{ vars.NIMBA_HUB_ID }}"
+        assert all("org delete" not in s.get("run", "") for s in items)
+    else:
+        assert len(items) == 4 and items[0] == setup and items[2] == action
+        assert items[1]["id"] == "scratch" and items[1]["run"].endswith("org create " + org)
+        assert items[-1]["if"] == "always() && steps.scratch.outcome != 'skipped'"
+        assert items[-1]["run"].endswith("org delete " + org)
+        if operation == "test":
+            assert setup["with"]["version-id"] in action["with"]["options"].replace("toJSON(", "").replace(")", "")
+            assert setup["with"]["dependencies"] in action["with"]["options"]
+    auth = setup["with"]["auth-url"]
+    assert "DEV_HUB_AUTH_URL" in auth
+    assert ("BETA_AUTH_URL" in auth) == (operation == "beta")
+    assert ("VALIDATION_AUTH_URL" in auth) == (environment == "nimba-validation")
+
+
+check_job("beta", "build", "beta", "ci_build_unlocked", "devhub", "nimba-beta")
+check_job("feature", "build", "feature-build", "ci_build_unlocked_feature", "devhub", "nimba-validation")
+check_job("feature", "source", "source", "ci_validate_source", "feature", "nimba-validation")
+for workflow in ("feature", "beta", "install"):
+    check_job(workflow, "install", "test", "ci_test_package", "release", "nimba-validation")
+    assert jobs(workflow)["install"]["needs"] == ("verify" if workflow == "install" else "build")
+check_job("promote", "promote", "promote", "ci_promote_unlocked", "devhub", "nimba-promotion")
+assert jobs("beta")["record"]["needs"] == ["build", "install"]
+assert jobs("promote")["promote"]["needs"] == "test"
+assert jobs("feature")["build"]["if"] == "inputs.test-package"
 
 
 def check(code, ok=True, **env):
@@ -60,25 +116,42 @@ def check(code, ok=True, **env):
         capture_output=True, text=True,
     )
     assert (result.returncode == 0) == ok, (code, result.stdout, result.stderr)
+    return result.stdout
 
 
-assert steps("promote", "promote")[3]["with"]["auth-url"] == "${{ secrets.DEV_HUB_AUTH_URL }}"
-source = steps("run", "run")[0]["run"]
+source = prepare[0]["run"]
 deps = json.dumps([dict(version_id="04t" + "0" * 12)])
 version = "04t" + "1" * 12
 for trusted, operation, ok in [
     ("true", "source", True), ("false", "source", False), ("true", "feature-build", True),
-    ("true", "test", True), ("true", "beta", True), ("true", "other", False),
+    ("true", "test", True), ("true", "beta", True), ("true", "promote", True), ("true", "other", False),
 ]:
     check(source, ok, OP=operation, TRUSTED=trusted, REVIEWED_PR="false",
           HUB="00D" + "0" * 12, VERSION_ID=version, DEPS=deps)
+
+for operation in ("beta", "promote"):
+    check(source, False, OP=operation, TRUSTED="false", REVIEWED_PR="true", HUB="00D" + "0" * 12)
+    check(source, False, OP=operation, TRUSTED="true", HUB="invalid")
+check(source, False, OP="test", TRUSTED="true", VERSION_ID=version, DEPS='[{"version_id":"invalid"}]')
 
 for approval, commit, ok in [("APPROVED", "a", True), ("APPROVED", "b", False), ("CHANGES_REQUESTED", "a", False)]:
     review = dict(id=22, user=dict(login="B"), commit_id=commit, author_association="MEMBER", state=approval)
     check('gh() { echo "$REVIEWS"; }\n' + source, ok, OP="source", TRUSTED="false", REVIEWED_PR="true",
           AUTHOR="X", HEAD_SHA="a", PR="10", REVIEWS=json.dumps([[review]]))
 
+record_steps = steps("beta", "record")
+package_id = "0Ho" + "0" * 12
+record_env = dict(VERSION=version, PACKAGE=package_id, DEPS=deps, NUMBER="0.13.0.1")
+save = record_steps[0]["run"].replace(" > beta.json", "")
+tested = check(save, **record_env)
+assert json.loads(tested)["dependencies"] == json.loads(deps)
+check(save, False, **{**record_env, "NUMBER": "invalid"})
+report = check(record_steps[-1]["run"].replace(' >> "$GITHUB_STEP_SUMMARY"', ""), **record_env)
+assert "p0=" + version in report and "<code>15</code>" in report and "0.13.0.1" in report
+
 gate = steps("install", "verify")[-1]["run"].replace("record/beta.json", '<<< "$RECORD"')
+check(gate, RUN_ID="15", VERSION=version, RECORD=tested)
+check(gate, False, RUN_ID="16", VERSION=version, RECORD=tested)
 for value, sha, ok in [(version, "a", True), ("04t" + "2" * 12, "a", False), (version, "b", False)]:
     record = dict(repository="owner/app", sha=sha * 40, run="15", version=value, package="0Ho" + "0" * 12, dependencies=[])
     check(gate, ok, RUN_ID="15", VERSION=version, RECORD=json.dumps(record))

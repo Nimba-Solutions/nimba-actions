@@ -1,0 +1,88 @@
+name: Prepare a Salesforce job
+description: Check the event and target, install the tools, sign in to the Dev Hub and check out the project.
+inputs:
+  operation:
+    description: Use source, feature-build, beta, test or promote.
+    required: true
+  reviewed-prs:
+    description: Set to enabled to allow reviewed pull requests from this repository.
+    default: ''
+  hub-id:
+    description: Expected Dev Hub ID for package creation or promotion.
+    default: ''
+  version-id:
+    description: Exact package version to install.
+    default: ''
+  dependencies:
+    description: JSON array of package dependencies for installation.
+    default: '[]'
+  version:
+    description: Nimba CLI release version.
+    required: true
+  sha256:
+    description: SHA-256 digest of the Nimba release.
+    required: true
+  runtime-token:
+    description: Token with read access to the Nimba release.
+    required: true
+  auth-url:
+    description: Dev Hub SFDX auth URL.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Check the event and target
+      shell: bash
+      env:
+        OP: ${{ inputs.operation }}
+        TRUSTED: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+        REVIEWED_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && inputs.reviewed-prs == 'enabled' }}
+        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        AUTHOR: ${{ github.event.pull_request.user.login }}
+        PR: ${{ github.event.pull_request.number }}
+        GH_TOKEN: ${{ github.token }}
+        HUB: ${{ inputs.hub-id }}
+        VERSION_ID: ${{ inputs.version-id }}
+        DEPS: ${{ inputs.dependencies }}
+      run: |
+        set -eu
+        [[ "$TRUSTED" == true || ( "$REVIEWED_PR" == true && ( "$OP" == source || "$OP" == feature-build || "$OP" == test ) ) ]] || exit 1
+        if [[ "$TRUSTED" != true ]]; then
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls/$PR/reviews" |
+            jq -e 'add | map(select(.commit_id == env.HEAD_SHA and .user.login != env.AUTHOR and
+              (.author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR") and
+              .state != "COMMENTED")) | group_by(.user.login) | map(max_by(.id)) |
+              any(.state == "APPROVED") and all(.state != "CHANGES_REQUESTED")' ||
+            { echo "::error::A repository reviewer must approve this commit before Salesforce validation."; exit 1; }
+        fi
+        case "$OP" in
+          source) ;;
+          feature-build|beta|promote) [[ "$HUB" =~ ^00D[a-zA-Z0-9]{12}([a-zA-Z0-9]{3})?$ ]] || exit 1 ;;
+          test)
+            [[ "$VERSION_ID" =~ ^04t[a-zA-Z0-9]{12}([a-zA-Z0-9]{3})?$ ]] || exit 1
+            jq -en --argjson deps "$DEPS" '$deps | type == "array" and all(.[]; keys == ["version_id"] and (.version_id | test("^04t[a-zA-Z0-9]{12}([a-zA-Z0-9]{3})?$")))' >/dev/null
+            ;;
+          *) exit 1 ;;
+        esac
+    - name: Set up Node.js 24
+      uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+      with:
+        node-version: '24'
+        package-manager-cache: false
+    - name: Install Nimba and the Salesforce CLI
+      uses: Nimba-Solutions/nimba-actions/setup@v0.1.0-beta.4
+      with:
+        version: ${{ inputs.version }}
+        sha256: ${{ inputs.sha256 }}
+        sf-version: '2.162.7'
+        runtime-token: ${{ inputs.runtime-token }}
+    - name: Sign in to the Dev Hub
+      uses: Nimba-Solutions/nimba-actions/auth@v0.1.0-beta.4
+      with:
+        auth-url: ${{ inputs.auth-url }}
+    - name: Check out the selected commit
+      uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        persist-credentials: false

@@ -58,27 +58,18 @@ jobs:
           [[ "$HUB" =~ ^00D[a-zA-Z0-9]{12}([a-zA-Z0-9]{3})?$ ]] || exit 1
           [[ "$VERSION" =~ ^04t[a-zA-Z0-9]{12}([a-zA-Z0-9]{3})?$ ]] || exit 1
           [[ -n "$APPROVED" && "$PACKAGE" == "$APPROVED" ]] || exit 1
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+      - name: Prepare Nimba and sign in to the Dev Hub
+        uses: Nimba-Solutions/nimba-actions/prepare@v0.1.0-beta.4
         with:
-          node-version: '24'
-          package-manager-cache: false
-      - uses: Nimba-Solutions/nimba-actions/setup@v0.1.0-beta.3
-        with:
+          operation: promote
           version: ${{ vars.NIMBA_VERSION }}
           sha256: ${{ vars.NIMBA_SHA256 }}
-          sf-version: '2.162.7'
           runtime-token: ${{ secrets.NIMBA_RUNTIME_TOKEN }}
-      - uses: Nimba-Solutions/nimba-actions/auth@v0.1.0-beta.3
-        with:
           auth-url: ${{ secrets.DEV_HUB_AUTH_URL }}
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          ref: ${{ github.sha }}
-          fetch-depth: 0
-          persist-credentials: false
+          hub-id: ${{ vars.NIMBA_HUB_ID }}
       - name: Promote the verified version
         id: release
-        uses: Nimba-Solutions/nimba-actions/run@v0.1.0-beta.3
+        uses: Nimba-Solutions/nimba-actions/run@v0.1.0-beta.4
         with:
           flow: ci_promote_unlocked
           org: devhub

@@ -39,7 +39,7 @@ permissions:
 jobs:
   beta:
     name: Release beta
-    uses: Nimba-Solutions/nimba-actions/.github/workflows/beta.yml@v0.1.0-beta.3
+    uses: Nimba-Solutions/nimba-actions/.github/workflows/beta.yml@v0.1.0-beta.4
 ```
 
 Run each workflow manually on the default branch. Give each caller `contents: read` and `pull-requests: read`, plus `actions: read` for install and promotion.
@@ -51,12 +51,18 @@ Run each workflow manually on the default branch. Give each caller `contents: re
 
 Scratch cleanup runs even if validation fails. If a runner disappears, check the Dev Hub for abandoned scratch orgs.
 
+The beta run shows three jobs. **Build unlocked beta** creates the version in the Dev Hub. **Install and test beta** shows the version number and runs the installation and Apex tests together in a fresh scratch org. **Save tested beta for promotion** publishes the tested package record, an installation link and both IDs for reuse.
+
+If you previously called the internal `run.yml` workflow directly, switch to the workflow for your operation before upgrading. The four public workflows keep their existing inputs and outputs.
+
 ## Pull requests
 
 Only enable `NIMBA_REVIEWED_PRS=enabled` after configuring required reviewers for `nimba-validation`. A project can execute its own code with the credentials of the job. Review all changes to workflows, project tasks and configuration. Forks are excluded. For same-repository pull requests, rerun the check after a different repository reviewer approves the current head commit.
 
 ## Custom workflows
 
-Use the `setup`, `auth` and `run` composite actions for custom jobs. Their inputs are documented in each `action.yml`. The run action accepts either a flow or a task. Pass overrides as a JSON object in `options`. For package flows, `outputs` maps each requested output to a step field, for example `{"version-id":"1.subscriber_package_version_id"}`. The action validates requested outputs before publishing them. Task data and raw CLI logs stay out of GitHub summaries.
+Use `prepare` to check the event and target, install the tools, sign in to the Dev Hub and check out the selected commit. For custom setup, you can call `setup` and `auth` separately. Each action documents its inputs in `action.yml`.
+
+The `run` composite action accepts either a flow or a task. Pass overrides as a JSON object in `options`. For package flows, `outputs` maps each requested output to a step field, for example `{"version-id":"1.subscriber_package_version_id"}`. The action validates requested outputs before publishing them. Task data and raw CLI logs stay out of GitHub summaries.
 
 Run `npm test` for the action tests. Run `python3 tests/workflows.py` with PyYAML, Bash and jq to exercise the workflow checks without Salesforce credentials.
