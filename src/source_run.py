@@ -89,7 +89,7 @@ def check_run(get=request, env=os.environ):
     workflow = get("actions/workflows/nimba-feature.yml")
     require(workflow["id"] == run["workflow_id"] and workflow["path"] == CALLER and workflow["state"] == "active")
     feature, = [item for item in run["referenced_workflows"] if item["path"].startswith(FEATURE)]
-    require(feature["path"] in [FEATURE + tag for tag in ("v0.2.0", "v0.3.0", "v0.4.0")])
+    require(feature["path"] in [FEATURE + tag for tag in ("v0.2.0", "v0.3.0", "v0.4.0", "v0.4.1")])
     linked, = run["pull_requests"]
     original, = source["pull_requests"]
     require(original["number"] == linked["number"])
