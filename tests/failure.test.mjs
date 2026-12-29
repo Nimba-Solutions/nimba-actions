@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -31,9 +31,9 @@ function fixture(t) {
     assert.equal(result.status, status, result.stderr)
     assert.doesNotMatch(result.stdout + result.stderr, /private-value/)
   }
-  function execute(events) {
-    writeFileSync(env.NIMBA_CLI, 'console.log(' + JSON.stringify(events.map(row => typeof row === 'string' ? row : JSON.stringify(row)).join('\n')) + '); process.exitCode = 1')
-    invoke('run', 1)
+  function execute(events, status = 1) {
+    writeFileSync(env.NIMBA_CLI, 'console.log(' + JSON.stringify(events.map(row => typeof row === 'string' ? row : JSON.stringify(row)).join('\n')) + '); process.exitCode = ' + status)
+    invoke('run', status)
   }
   return { execute, env, invoke, file: join(cwd, 'nimba-source-132-3.json') }
 }
@@ -57,6 +57,47 @@ test('failed task survives cleanup, with no parent or duplicate errors, org data
       { id: 'E2', phase: 'cleanup', code: 'SCRATCH_DELETE_FAILED' },
     ],
   })
+})
+
+test('finalization resolves the deployment location against the tested commit', t => {
+  const { execute, env, invoke } = fixture(t)
+  const cwd = env.RUNNER_TEMP
+  const git = (...args) => execFileSync('git', args, { cwd, env, encoding: 'utf8' }).trim()
+  git('init', '-q', '--object-format=sha1')
+  const full = 'force-app/main/default/' + path
+  mkdirSync(join(cwd, 'force-app/main/default/classes'), { recursive: true })
+  writeFileSync(join(cwd, full), '\n'.repeat(11) + 'AbsentField__c;\n')
+  git('add', full)
+  env.GITHUB_SHA = git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+    'commit-tree', git('write-tree'), '-m', 'Source under test')
+  git('read-tree', '--empty')
+  rmSync(join(cwd, full))
+  execute([start, failed, end])
+  invoke('failure', 0)
+  const output = readFileSync(env.GITHUB_OUTPUT, 'utf8').trim()
+  const report = JSON.parse(readFileSync(output.slice(5), 'utf8'))
+  assert.equal(report.revision.tested, env.GITHUB_SHA)
+  assert.deepEqual(report.evidence[0].location, { path: full, line: 12 })
+})
+
+test('generic task failure retains only the task and step identity', async t => {
+  const { execute, env } = fixture(t)
+  execute([start, { ...failed, path: '1/1', name: 'update_dependencies', diagnostic: [{ code: 'TASK_FAILED' }] }, end])
+  const report = await finalize(env)
+  assert.equal(report.outcome, 'failed')
+  assert.deepEqual(JSON.parse(JSON.stringify(report.evidence)), [
+    { id: 'E1', phase: 'execution', step: '1/1', task: 'update_dependencies', code: 'TASK_FAILED' },
+  ])
+})
+
+test('invalid diagnostics discard evidence without changing a successful run', async t => {
+  const { execute, env, file } = fixture(t)
+  const bad = { ...failed, diagnostic: [{ code: 'TASK_FAILED', message: 'private-value' }] }
+  execute([start, bad, { ...failed, status: 'done', diagnostic: undefined }, { ...end, success: true }], 0)
+  assert.equal(existsSync(file), false)
+  execute([start, bad, failed, end])
+  assert.equal(existsSync(file), false)
+  assert.equal((await finalize(env)).outcome, 'incomplete')
 })
 
 test('source validation only, explicitly enabled and with a complete event stream', async t => {
