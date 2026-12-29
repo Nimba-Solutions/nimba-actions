@@ -14,4 +14,11 @@ jobs:
           node-version: '24'
           package-manager-cache: false
       - run: npm test
+      - name: Check the Node action with fixture events
+        uses: ./run
+        env:
+          NIMBA_CLI: ${{ github.workspace }}/tests/sample.mjs
+        with:
+          flow: ci_validate_source
+      - run: /usr/bin/python3 -B tests/recovery.py
       - run: /usr/bin/python3 tests/workflows.py

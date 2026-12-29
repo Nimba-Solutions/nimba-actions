@@ -1,0 +1,69 @@
+name: Diagnose a failed Nimba run
+description: Validate the source artifact and request a diagnosis.
+inputs:
+  runtime-token:
+    description: Token for the private Nimba release.
+    required: true
+  version:
+    description: Nimba CLI version.
+    required: true
+  sha256:
+    description: SHA-256 digest of the release tarball.
+    required: true
+  key:
+    description: Model API key.
+    required: true
+  provider:
+    description: Model provider.
+    required: true
+  model:
+    description: Model ID.
+    required: true
+  endpoint:
+    description: Custom model endpoint.
+  mode:
+    description: Choose analyze or repair.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Verify the source run and its artifact
+      id: verify
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        MODE: ${{ inputs.mode }}
+      run: /usr/bin/python3 -B "$GITHUB_ACTION_PATH/../src/recovery.py" verify
+    - name: Install the pinned CLI
+      uses: Nimba-Solutions/nimba-actions/setup@v0.3.0
+      with:
+        runtime-token: ${{ inputs.runtime-token }}
+        version: ${{ inputs.version }}
+        sha256: ${{ inputs.sha256 }}
+        sf-version: '2.162.7'
+    - name: Diagnose the validated evidence
+      shell: bash
+      env:
+        RECOVERY_DIR: ${{ steps.verify.outputs.dir }}
+        NIMBA_AI_MODE: ${{ inputs.mode }}
+        NIMBA_AI_KEY: ${{ inputs.key }}
+        NIMBA_AI_PROVIDER: ${{ inputs.provider }}
+        NIMBA_AI_MODEL: ${{ inputs.model }}
+        NIMBA_AI_ENDPOINT: ${{ inputs.endpoint }}
+      run: /usr/bin/python3 -B "$GITHUB_ACTION_PATH/../src/recovery.py" diagnose
+    - name: Recheck the pull request before publishing
+      id: publish
+      shell: bash
+      env:
+        RECOVERY_DIR: ${{ steps.verify.outputs.dir }}
+        GH_TOKEN: ${{ github.token }}
+        MODE: ${{ inputs.mode }}
+      run: /usr/bin/python3 -B "$GITHUB_ACTION_PATH/../src/recovery.py" publish
+    - name: Upload the unverified proposal
+      if: steps.publish.outputs.patch != ''
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: unverified-patch-${{ github.event.workflow_run.id }}-${{ github.event.workflow_run.run_attempt }}
+        path: ${{ steps.publish.outputs.patch }}
+        retention-days: 7
+        if-no-files-found: error

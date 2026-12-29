@@ -24,10 +24,11 @@ function fixture(t) {
   t.after(() => rmSync(cwd, { recursive: true, force: true }))
   const env = {
     PATH: process.env.PATH, SystemRoot: process.env.SystemRoot ?? '', ...context, RUNNER_TEMP: cwd,
-    GITHUB_OUTPUT: join(cwd, 'out'), NIMBA_FLOW: sourceFlow, NIMBA_CAPTURE_FAILURE: 'true', NIMBA_CLI: join(cwd, 'cli.mjs'),
+    GITHUB_OUTPUT: join(cwd, 'out'), INPUT_FLOW: sourceFlow, 'INPUT_CAPTURE-FAILURE': 'true', NIMBA_CLI: join(cwd, 'cli.mjs'),
   }
   function invoke(script, status) {
-    const result = spawnSync(process.execPath, [join(import.meta.dirname, '../src/' + script + '.mjs')], { cwd, env, encoding: 'utf8' })
+    const entry = script === 'run' ? '../run/index.mjs' : '../src/failure.mjs'
+    const result = spawnSync(process.execPath, [join(import.meta.dirname, entry)], { cwd, env, encoding: 'utf8' })
     assert.equal(result.status, status, result.stderr)
     assert.doesNotMatch(result.stdout + result.stderr, /private-value/)
   }
@@ -107,8 +108,8 @@ test('source validation only, explicitly enabled and with a complete event strea
     [sourceFlow, 'true', [start, failed]], [sourceFlow, 'true', [start, failed, end, end]],
     [sourceFlow, 'true', [start, failed, 'malformed', end]], [sourceFlow, 'true', [start, { ...failed, diagnostic: [] }, end]],
   ]) {
-    env.NIMBA_FLOW = flow
-    env.NIMBA_CAPTURE_FAILURE = flag
+    env.INPUT_FLOW = flow
+    env['INPUT_CAPTURE-FAILURE'] = flag
     execute(events)
     assert.equal(existsSync(file), false)
     assert.equal((await finalize(env)).outcome, 'incomplete')

@@ -82,7 +82,7 @@ jobs:
       deployment: false
     steps:
       - name: Prepare Nimba and sign in to the Dev Hub
-        uses: Nimba-Solutions/nimba-actions/prepare@v0.2.0
+        uses: Nimba-Solutions/nimba-actions/prepare@v0.3.0
         with:
           operation: test
           version: ${{ vars.NIMBA_VERSION }}
@@ -96,7 +96,7 @@ jobs:
         id: scratch
         run: node "$NIMBA_CLI" org create release
       - name: Install the package and run Apex tests
-        uses: Nimba-Solutions/nimba-actions/run@v0.2.0
+        uses: Nimba-Solutions/nimba-actions/run@v0.3.0
         env:
           GITHUB_TOKEN: ${{ github.token }}
         with:

@@ -1,0 +1,58 @@
+name: Diagnose source validation
+on:
+  workflow_call:
+    secrets:
+      NIMBA_RUNTIME_TOKEN:
+        required: true
+      NIMBA_AI_KEY:
+        required: true
+    inputs:
+      mode:
+        type: string
+        default: analyze
+      provider:
+        type: string
+        default: openai
+      model:
+        type: string
+        default: gpt-4.1-mini
+      endpoint:
+        type: string
+        default: ''
+
+permissions:
+  actions: read
+  contents: read
+  pull-requests: read
+
+jobs:
+  recover:
+    name: Review failed source validation
+    if: >-
+      github.event_name == 'workflow_run' && github.event.action == 'completed' &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+      github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_repository.id == github.event.repository.id &&
+      github.event.workflow_run.path == '.github/workflows/nimba-feature.yml'
+    concurrency:
+      group: nimba-recovery-${{ github.event.workflow_run.head_sha }}
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Select Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Check the failed run and diagnose it
+        uses: Nimba-Solutions/nimba-actions/recover@v0.3.0
+        with:
+          runtime-token: ${{ secrets.NIMBA_RUNTIME_TOKEN }}
+          version: ${{ vars.NIMBA_VERSION }}
+          sha256: ${{ vars.NIMBA_SHA256 }}
+          key: ${{ secrets.NIMBA_AI_KEY }}
+          provider: ${{ inputs.provider }}
+          model: ${{ inputs.model }}
+          endpoint: ${{ inputs.endpoint }}
+          mode: ${{ inputs.mode }}
