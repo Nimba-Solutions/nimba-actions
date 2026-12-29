@@ -77,10 +77,12 @@ jobs:
     needs: verify
     runs-on: ubuntu-24.04
     timeout-minutes: 90
-    environment: nimba-validation
+    environment:
+      name: nimba-validation
+      deployment: false
     steps:
       - name: Prepare Nimba and sign in to the Dev Hub
-        uses: Nimba-Solutions/nimba-actions/prepare@v0.1.0-beta.5
+        uses: Nimba-Solutions/nimba-actions/prepare@v0.1.0-beta.6
         with:
           operation: test
           version: ${{ vars.NIMBA_VERSION }}
@@ -94,7 +96,7 @@ jobs:
         id: scratch
         run: node "$NIMBA_CLI" org create release
       - name: Install the package and run Apex tests
-        uses: Nimba-Solutions/nimba-actions/run@v0.1.0-beta.5
+        uses: Nimba-Solutions/nimba-actions/run@v0.1.0-beta.6
         env:
           GITHUB_TOKEN: ${{ github.token }}
         with:

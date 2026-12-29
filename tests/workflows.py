@@ -61,7 +61,7 @@ assert len(refs) == 1 and next(iter(refs)).startswith("v"), refs
 
 def check_job(workflow, key, operation, flow, org, environment):
     job = jobs(workflow)[key]
-    assert job["environment"] == environment
+    assert job["environment"] == {"name": environment, "deployment": False}
     items = job["steps"]
     setup, = [s for s in items if s.get("uses", "").startswith(prefix + "prepare@")]
     action, = [s for s in items if s.get("uses", "").startswith(prefix + "run@")]
