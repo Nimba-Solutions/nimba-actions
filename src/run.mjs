@@ -1,4 +1,5 @@
 import { Report } from './report.mjs'
+import { Capture, sourceFlow } from './evidence.mjs'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { appendFile } from 'node:fs/promises'
@@ -60,6 +61,8 @@ const report = new Report()
 let end
 async function run(args) {
   report.start(args[3])
+  const capture = process.env.NIMBA_CAPTURE_FAILURE === 'true' && args[1] === 'flow' && args[3] === sourceFlow
+    ? new Capture() : undefined
   const env = { ...process.env }
   for (const key of ['GITHUB_OUTPUT', 'GITHUB_ENV', 'GITHUB_PATH', 'GITHUB_STEP_SUMMARY', 'NIMBA_OPTIONS', 'NIMBA_OUTPUTS']) delete env[key]
   const child = spawn(process.execPath, args, { env, stdio: ['ignore', 'pipe', 'ignore'] })
@@ -72,12 +75,14 @@ async function run(args) {
       const row = JSON.parse(line)
       if (end || typeof row?.event !== 'string') invalid = true
       if (!end) report.event(row)
+      if (!invalid) capture?.event(row, Buffer.byteLength(line))
       if (row.event === 'run.end') end = row
     } catch {
       invalid = true
     }
   })
   const [code] = await once(child, 'close')
+  if (capture && !invalid && code && end?.success === false && end.name === sourceFlow) await capture.save()
   if (code !== 0 || invalid || end?.success !== true) throw new Error()
   return end.outputs === undefined ? {} : end.outputs
 }

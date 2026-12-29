@@ -39,7 +39,7 @@ permissions:
 jobs:
   beta:
     name: Release beta
-    uses: Nimba-Solutions/nimba-actions/.github/workflows/beta.yml@v0.1.0
+    uses: Nimba-Solutions/nimba-actions/.github/workflows/beta.yml@v0.2.0
 ```
 
 Run each workflow manually on the default branch. Give each caller `contents: read` and `pull-requests: read`, plus `actions: read` for install and promotion.
@@ -54,6 +54,12 @@ Scratch cleanup runs even if validation fails. If a runner disappears, check the
 The beta run shows three jobs. **Build unlocked beta** creates the version in the Dev Hub. **Install and test beta** shows the version number and runs the installation and Apex tests together in a fresh scratch org. **Save tested beta for promotion** publishes the tested package record, an installation link and both IDs for reuse.
 
 If you previously called the internal `run.yml` workflow directly, switch to the workflow for your operation before upgrading. The four public workflows keep their existing inputs and outputs.
+
+### Save source validation failures
+
+Use Nimba Actions `v0.2.0` with a CLI that emits `step.end.diagnostic`. Set `capture-failure: true` under `with` in the job that calls `feature.yml`. After a failure, download `nimba-failure-<run ID>-<attempt>-source` from the run summary within seven days. The artifact contains `failure.json`. Successful runs and callers that leave the option off produce no failure artifact.
+
+The report records setup, validation and cleanup failures separately. It can include component names, tracked file paths and Apex test names. It omits raw logs and assertion messages. An `incomplete` outcome means the action could not collect a complete set of diagnostics, for example when the CLI predates structured failure reporting. Treat the report as untrusted input. Capturing it makes no model requests and leaves the job failed.
 
 ## Pull requests
 
@@ -72,7 +78,7 @@ Trigger the beta caller on pushes to the default branch. To publish installation
     permissions:
       contents: write
     steps:
-      - uses: Nimba-Solutions/nimba-actions/publish@v0.1.0
+      - uses: Nimba-Solutions/nimba-actions/publish@v0.2.0
         with:
           channel: beta
           version-id: ${{ needs.beta.outputs.version-id }}

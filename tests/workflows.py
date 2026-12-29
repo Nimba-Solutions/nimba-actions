@@ -68,6 +68,21 @@ def check_job(workflow, key, operation, flow, org, environment):
     assert setup["with"]["operation"] == operation
     assert setup["with"]["runtime-token"] == "${{ secrets.NIMBA_RUNTIME_TOKEN }}"
     assert (action["with"]["flow"], action["with"]["org"]) == (flow, org)
+    if operation == "source":
+        final = items.pop()
+        assert final["if"] == "failure() && inputs.capture-failure"
+        assert final["uses"].startswith(prefix + "failure@")
+        assert final["with"] == {step["id"]: "${{ steps." + step["id"] + ".outcome }}" for step in items}
+        assert action["with"]["capture-failure"] == "${{ inputs.capture-failure }}"
+        config = yaml.safe_load((root / ".github/workflows/feature.yml").read_text())
+        assert config[True]["workflow_call"]["inputs"]["capture-failure"]["default"] is False
+        report, upload = yaml.safe_load((root / "failure/action.yml").read_text())["runs"]["steps"]
+        assert report["if"] == "always()" and "secrets" not in str(report)
+        assert upload["with"]["path"] == "${{ steps.report.outputs.path }}"
+        assert upload["with"]["retention-days"] == 7
+        assert upload["with"]["name"] == "nimba-failure-${{ github.run_id }}-${{ github.run_attempt }}-source"
+    else:
+        assert "capture-failure" not in action["with"]
     assert all("if" not in s for s in items[:-1])
     if org == "devhub":
         assert items[-1] == action and "if" not in action
