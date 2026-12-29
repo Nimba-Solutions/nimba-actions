@@ -41,7 +41,7 @@ jobs:
       dependencies: ${{ steps.build.outputs.dependencies }}
     steps:
       - name: Prepare Nimba and sign in to the Dev Hub
-        uses: Nimba-Solutions/nimba-actions/prepare@v0.1.0-beta.7
+        uses: Nimba-Solutions/nimba-actions/prepare@v0.1.0
         with:
           operation: beta
           version: ${{ vars.NIMBA_VERSION }}
@@ -51,7 +51,7 @@ jobs:
           hub-id: ${{ vars.NIMBA_HUB_ID }}
       - name: Create the unlocked package version
         id: build
-        uses: Nimba-Solutions/nimba-actions/run@v0.1.0-beta.7
+        uses: Nimba-Solutions/nimba-actions/run@v0.1.0
         env:
           GITHUB_TOKEN: ${{ github.token }}
         with:
@@ -71,7 +71,7 @@ jobs:
       deployment: false
     steps:
       - name: Prepare Nimba and sign in to the Dev Hub
-        uses: Nimba-Solutions/nimba-actions/prepare@v0.1.0-beta.7
+        uses: Nimba-Solutions/nimba-actions/prepare@v0.1.0
         with:
           operation: test
           version: ${{ vars.NIMBA_VERSION }}
@@ -85,7 +85,7 @@ jobs:
         id: scratch
         run: node "$NIMBA_CLI" org create release
       - name: Install the package and run Apex tests
-        uses: Nimba-Solutions/nimba-actions/run@v0.1.0-beta.7
+        uses: Nimba-Solutions/nimba-actions/run@v0.1.0
         env:
           GITHUB_TOKEN: ${{ github.token }}
         with:
