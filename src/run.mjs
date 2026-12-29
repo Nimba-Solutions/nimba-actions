@@ -1,4 +1,5 @@
 import { Report } from './report.mjs'
+import { Capture, sourceFlow } from './evidence.mjs'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { appendFile } from 'node:fs/promises'
@@ -60,6 +61,8 @@ const report = new Report()
 let end
 async function run(args) {
   report.start(args[3])
+  let capture = process.env.NIMBA_CAPTURE_FAILURE === 'true' && args[1] === 'flow' && args[3] === sourceFlow
+    ? new Capture() : undefined
   const env = { ...process.env }
   for (const key of ['GITHUB_OUTPUT', 'GITHUB_ENV', 'GITHUB_PATH', 'GITHUB_STEP_SUMMARY', 'NIMBA_OPTIONS', 'NIMBA_OUTPUTS']) delete env[key]
   const child = spawn(process.execPath, args, { env, stdio: ['ignore', 'pipe', 'ignore'] })
@@ -68,16 +71,25 @@ async function run(args) {
   // Drain the stream even on invalid output so the CLI can finish scratch org cleanup.
   lines.on('line', line => {
     if (!line.trim()) return
+    let row
     try {
-      const row = JSON.parse(line)
+      row = JSON.parse(line)
       if (end || typeof row?.event !== 'string') invalid = true
       if (!end) report.event(row)
       if (row.event === 'run.end') end = row
     } catch {
       invalid = true
     }
+    if (!capture || invalid) return
+    try {
+      capture.event(row, Buffer.byteLength(line))
+    } catch {
+      // Discard the entire snapshot without changing the workflow result.
+      capture = undefined
+    }
   })
   const [code] = await once(child, 'close')
+  if (capture && !invalid && code && end?.success === false && end.name === sourceFlow) await capture.save()
   if (code !== 0 || invalid || end?.success !== true) throw new Error()
   return end.outputs === undefined ? {} : end.outputs
 }

@@ -1,0 +1,38 @@
+name: Save source validation failure
+description: Upload a failure report after scratch org cleanup.
+inputs:
+  prepare:
+    description: Outcome of setup and authentication.
+    required: true
+  scratch:
+    description: Outcome of scratch org creation.
+    required: true
+  execute:
+    description: Outcome of source validation.
+    required: true
+  cleanup:
+    description: Outcome of scratch org deletion.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Assemble the failure report
+      id: report
+      if: always()
+      shell: bash
+      env:
+        NIMBA_PREPARE: ${{ inputs.prepare }}
+        NIMBA_SCRATCH: ${{ inputs.scratch }}
+        NIMBA_EXECUTE: ${{ inputs.execute }}
+        NIMBA_CLEANUP: ${{ inputs.cleanup }}
+        NIMBA_BASE_SHA: ${{ github.event.pull_request.base.sha || github.sha }}
+        NIMBA_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      run: node "$GITHUB_ACTION_PATH/../src/failure.mjs"
+    - name: Upload failure.json
+      if: always() && steps.report.outcome == 'success' && steps.report.outputs.path != ''
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: nimba-failure-${{ github.run_id }}-${{ github.run_attempt }}-source
+        path: ${{ steps.report.outputs.path }}
+        if-no-files-found: error
+        retention-days: 7

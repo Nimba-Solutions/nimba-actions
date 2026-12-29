@@ -1,6 +1,9 @@
 name: Run Nimba
 description: Run one Nimba flow or task after setup.
 inputs:
+  capture-failure:
+    description: Save source validation diagnostics for the failure action.
+    default: 'false'
   flow:
     description: Flow to run. Set either flow or task.
   task:
@@ -38,6 +41,7 @@ runs:
       shell: bash
       env:
         NIMBA_FLOW: ${{ inputs.flow }}
+        NIMBA_CAPTURE_FAILURE: ${{ inputs.capture-failure }}
         NIMBA_TASK: ${{ inputs.task }}
         NIMBA_ORG: ${{ inputs.org }}
         NIMBA_PACKAGE_HUB_ID: ${{ inputs.package-hub-id }}

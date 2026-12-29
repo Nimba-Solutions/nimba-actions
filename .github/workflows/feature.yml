@@ -9,6 +9,10 @@ on:
       VALIDATION_AUTH_URL:
         required: false
     inputs:
+      capture-failure:
+        description: Save failure.json for seven days if source validation fails.
+        type: boolean
+        default: false
       writer-prs:
         description: Run automatically for same-repository pull requests by users with write access.
         type: boolean
@@ -35,7 +39,8 @@ jobs:
       deployment: false
     steps:
       - name: Prepare Nimba and sign in to the Dev Hub
-        uses: Nimba-Solutions/nimba-actions/prepare@v0.1.0
+        id: prepare
+        uses: Nimba-Solutions/nimba-actions/prepare@v0.2.0
         with:
           operation: source
           writer-prs: ${{ inputs.writer-prs }}
@@ -48,15 +53,26 @@ jobs:
         id: scratch
         run: node "$NIMBA_CLI" org create feature
       - name: Deploy source and run Apex tests
-        uses: Nimba-Solutions/nimba-actions/run@v0.1.0
+        id: execute
+        uses: Nimba-Solutions/nimba-actions/run@v0.2.0
         env:
           GITHUB_TOKEN: ${{ github.token }}
         with:
           flow: ci_validate_source
+          capture-failure: ${{ inputs.capture-failure }}
           org: feature
       - name: Delete the scratch org
+        id: cleanup
         if: always() && steps.scratch.outcome != 'skipped'
         run: node "$NIMBA_CLI" org delete feature
+      - name: Save source validation failure
+        if: failure() && inputs.capture-failure
+        uses: Nimba-Solutions/nimba-actions/failure@v0.2.0
+        with:
+          prepare: ${{ steps.prepare.outcome }}
+          scratch: ${{ steps.scratch.outcome }}
+          execute: ${{ steps.execute.outcome }}
+          cleanup: ${{ steps.cleanup.outcome }}
 
   build:
     name: Build feature package
@@ -73,7 +89,7 @@ jobs:
       dependencies: ${{ steps.build.outputs.dependencies }}
     steps:
       - name: Prepare Nimba and sign in to the Dev Hub
-        uses: Nimba-Solutions/nimba-actions/prepare@v0.1.0
+        uses: Nimba-Solutions/nimba-actions/prepare@v0.2.0
         with:
           operation: feature-build
           writer-prs: ${{ inputs.writer-prs }}
@@ -85,7 +101,7 @@ jobs:
           hub-id: ${{ vars.NIMBA_HUB_ID }}
       - name: Create the unlocked package version
         id: build
-        uses: Nimba-Solutions/nimba-actions/run@v0.1.0
+        uses: Nimba-Solutions/nimba-actions/run@v0.2.0
         env:
           GITHUB_TOKEN: ${{ github.token }}
         with:
@@ -105,7 +121,7 @@ jobs:
       deployment: false
     steps:
       - name: Prepare Nimba and sign in to the Dev Hub
-        uses: Nimba-Solutions/nimba-actions/prepare@v0.1.0
+        uses: Nimba-Solutions/nimba-actions/prepare@v0.2.0
         with:
           operation: test
           writer-prs: ${{ inputs.writer-prs }}
@@ -120,7 +136,7 @@ jobs:
         id: scratch
         run: node "$NIMBA_CLI" org create release
       - name: Install the package and run Apex tests
-        uses: Nimba-Solutions/nimba-actions/run@v0.1.0
+        uses: Nimba-Solutions/nimba-actions/run@v0.2.0
         env:
           GITHUB_TOKEN: ${{ github.token }}
         with:
