@@ -69,7 +69,7 @@ Only enable `NIMBA_REVIEWED_PRS=enabled` after configuring required reviewers fo
 
 ## Diagnose failed source checks
 
-Recovery is optional. It requires Nimba Actions `v0.3.0` and a Nimba release with `nimba recover` (planned for `0.1.0-beta.6`). Wait for those releases before enabling it. Set `NIMBA_VERSION` and `NIMBA_SHA256` to the matching CLI release and digest.
+Recovery is optional. It requires Nimba Actions `v0.3.0` and Nimba CLI `0.1.0-beta.6` or later. Set `NIMBA_VERSION` and `NIMBA_SHA256` to the matching CLI release and digest.
 
 On the default branch, save the feature caller as `.github/workflows/nimba-feature.yml`. Give it the workflow name `Check Salesforce source`, trigger it on `pull_request`, and set `capture-failure: true` on the job that calls `feature.yml`. The caller can use `v0.2.0` or `v0.3.0`. Keep the validation approval policy described above.
 
