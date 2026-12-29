@@ -11,6 +11,7 @@ import tempfile
 from pathlib import Path
 
 from local_model import provider
+import commit
 from source_run import CALLER, MAX_JSON, IncompleteReport, check_run, download, request, require, sha
 
 
@@ -64,7 +65,9 @@ def output(key, value):
 
 def verify():
     identity = check_run()
-    report = download(identity)
+    feedback = os.environ.get("NIMBA_REPAIR_FEEDBACK")
+    report = json.loads(feedback) if feedback else download(identity)
+    require(all(report[key] == value for key, value in identity.items()))
     repair = os.environ["MODE"] == "repair"
     config = inputs(report, repair)
     root = Path(tempfile.mkdtemp(dir=os.environ["RUNNER_TEMP"]))
@@ -97,6 +100,11 @@ def diagnose():
     cli = Path(env["NIMBA_CLI"])
     require(directory.is_absolute() and cli.is_absolute())
     failure = directory / "failure.json"
+    if os.environ.get("NIMBA_REPAIR_ROUND"):
+        policy = subprocess.check_output(["node", Path(__file__).with_name("policy.mjs"), cli, directory / "nimba.yml"],
+                                         env={"PATH": env["PATH"]}, timeout=30).decode().strip()
+        require(policy in ("1", "2", "3") and 1 <= int(os.environ["NIMBA_REPAIR_ROUND"]) <= int(policy))
+        (directory / "limit").write_text(policy)
     args = ["node", cli, "recover", failure, "--json", "--config", directory / "nimba.yml"]
     require(env["NIMBA_AI_MODE"] in ("analyze", "repair"))
     if env["NIMBA_AI_MODE"] == "repair":
@@ -136,6 +144,12 @@ def publish():
     elif os.environ["MODE"] == "repair":
         text += "\nNo patch was proposed.\n"
     require(all(report[key] == value for key, value in check_run().items()))
+    if os.environ.get("NIMBA_REPAIR_ROUND") and patch.exists():
+        head, tested = commit.apply(directory, report)
+        output("head", head)
+        output("tested", tested)
+        output("limit", (directory / "limit").read_text())
+        text += f"\nCommitted `{head}` to the pull request. Salesforce validation runs next.\n"
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as file:
         file.write(text)
     if patch.exists():
@@ -154,6 +168,6 @@ if __name__ == "__main__":
     except Exception:
         message = {"verify": "Could not verify the source run, revisions or failure artifact.",
                    "diagnose": "Could not diagnose the failure. Check the recovery settings and model access.",
-                   "publish": "Could not confirm the current run and pull request. Publication stopped."}
+                   "publish": "Check the pull request revision, Apex-only diff and branch permissions. Publication stopped."}
         print("::error::" + message.get(sys.argv[-1], "Recovery stopped."))
         sys.exit(1)

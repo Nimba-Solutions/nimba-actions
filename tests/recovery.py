@@ -16,6 +16,7 @@ import yaml
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root / "src"))
 import recovery
+import commit
 import local_model
 import source_run as source
 
@@ -78,6 +79,62 @@ class Guards(unittest.TestCase):
         for obj, key, value in cases:
             with self.subTest(key=key), patch.dict(obj, {key: value}), self.assertRaises(ValueError):
                 check()
+
+    def test_retry_requires_the_exact_previous_commit_and_validation(self):
+        new = "d" * 40
+        self.pr["head"]["sha"] = new
+        self.api["git/commits/" + tested]["parents"][1]["sha"] = new
+        self.api["git/commits/" + new] = dict(message="Repair\n\nNimba-Recovery: 123/1", parents=[dict(sha=head)])
+        self.run_data["pull_requests"] = []
+        feedback = dict(run=dict(id="123", attempt=1), revision=dict(base=base, head=new, tested=tested))
+        self.env.update(NIMBA_REPAIR_FEEDBACK=json.dumps(feedback), NIMBA_REPAIR_ROUND="2", GITHUB_RUN_ID="123")
+        check = lambda: source.check_run(self.api.__getitem__, self.env)
+        self.assertEqual(check()["revision"], feedback["revision"])
+        with patch.dict(self.env, GITHUB_RUN_ID="124"), self.assertRaises(ValueError):
+            check()
+        with patch.dict(self.api["git/commits/" + new], message="different"), self.assertRaises(ValueError):
+            check()
+        with patch.dict(self.pr["head"], sha=head), self.assertRaises(ValueError):
+            check()
+
+    def test_only_apex_diffs_and_existing_regular_files(self):
+        def check(path, mode="100644"):
+            commit.check_tree(base, tested, lambda url: dict(truncated=False,
+                              tree=[dict(path=path, type="blob", mode=mode, sha=url[-40:])]))
+        check("force-app/main/default/classes/Example.cls")
+        for path in ["nimba.yml", "scripts/run.sh", ".github/workflows/a.yml", "force-app/main/default/classes/../a.cls"]:
+            with self.assertRaises(ValueError):
+                check(path)
+        with self.assertRaises(ValueError):
+            check("force-app/main/default/classes/Example.cls", "120000")
+
+    def test_write_is_bound_to_original_head_and_never_main(self):
+        with patch.dict(os.environ, GITHUB_REPOSITORY="owner/app", GITHUB_RUN_ID="123", GH_TOKEN="test"), \
+                patch.object(commit, "request", return_value={"protected": False}), \
+                patch.object(commit.urllib.request, "build_opener") as opener:
+            opener.return_value.open.return_value.__enter__.return_value = io.StringIO(json.dumps(
+                {"data": {"createCommitOnBranch": {"commit": {"oid": tested}}}}))
+            self.assertEqual(commit.commit(self.pr, head, [], 1), tested)
+            payload = json.loads(opener.return_value.open.call_args.args[0].data)["variables"]["input"]
+            self.assertEqual(payload["expectedHeadOid"], head)
+            self.assertEqual(payload["branch"]["branchName"], "dev")
+            for change in [dict(ref="main"), dict(sha=base), dict(repo=dict(full_name="fork/app"))]:
+                with patch.dict(self.pr["head"], change), self.assertRaises(ValueError):
+                    commit.commit(self.pr, head, [], 1)
+            opener.return_value.open.assert_called_once()
+
+    def test_isolated_validation_permissions_and_attempt_limit(self):
+        jobs = yaml.safe_load((root / ".github/workflows/repair-attempt.yml").read_text())["jobs"]
+        self.assertEqual(jobs["validate"]["permissions"], {"contents": "read"})
+        self.assertNotIn("DEV_HUB", str(jobs["propose"]))
+        self.assertNotIn("checkout@", str(jobs["propose"]))
+        self.assertNotIn("contents", jobs["report"]["permissions"])
+        stages = yaml.safe_load((root / ".github/workflows/heal.yml").read_text())["jobs"]
+        self.assertEqual(len(stages), 3)
+        for n in (2, 3):
+            stage = stages[f"attempt{n}"]
+            self.assertEqual(stage["needs"], f"attempt{n-1}")
+            self.assertIn("outputs.feedback != ''", stage["if"])
 
     def test_archive(self):
         for invalid in [archive(b"{}", "../failure.json"), archive(b"{}", "failure.json", "second"),

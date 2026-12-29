@@ -1,0 +1,31 @@
+name: Collect Salesforce repair feedback
+description: Pass only eligible deployment failures to the next repair attempt.
+inputs:
+  attempt:
+    description: Current attempt number
+    required: true
+  limit:
+    description: Maximum attempts
+    required: true
+  head:
+    description: PR commit under review
+    required: true
+  tested:
+    description: Validated merge revision
+    required: true
+outputs:
+  feedback:
+    description: Bounded failure evidence
+    value: ${{ steps.collect.outputs.feedback }}
+runs:
+  using: composite
+  steps:
+    - name: Check the attempt limit and deployment diagnostics
+      id: collect
+      shell: bash
+      env:
+        ATTEMPT: ${{ inputs.attempt }}
+        LIMIT: ${{ inputs.limit }}
+        NIMBA_HEAD_SHA: ${{ inputs.head }}
+        TESTED: ${{ inputs.tested }}
+      run: node "$GITHUB_ACTION_PATH/../src/feedback.mjs"
