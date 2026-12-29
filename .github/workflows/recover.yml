@@ -5,17 +5,17 @@ on:
       NIMBA_RUNTIME_TOKEN:
         required: true
       NIMBA_AI_KEY:
-        required: true
+        required: false
     inputs:
       mode:
         type: string
         default: analyze
       provider:
         type: string
-        default: openai
+        default: local
       model:
         type: string
-        default: gpt-4.1-mini
+        default: ''
       endpoint:
         type: string
         default: ''
@@ -38,7 +38,7 @@ jobs:
       group: nimba-recovery-${{ github.event.workflow_run.head_sha }}
       cancel-in-progress: false
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 20
     steps:
       - name: Select Node.js
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
@@ -46,12 +46,12 @@ jobs:
           node-version: '24'
           package-manager-cache: false
       - name: Check the failed run and diagnose it
-        uses: Nimba-Solutions/nimba-actions/recover@v0.3.0
+        uses: Nimba-Solutions/nimba-actions/recover@v0.4.0
         with:
           runtime-token: ${{ secrets.NIMBA_RUNTIME_TOKEN }}
           version: ${{ vars.NIMBA_VERSION }}
           sha256: ${{ vars.NIMBA_SHA256 }}
-          key: ${{ secrets.NIMBA_AI_KEY }}
+          key: ${{ inputs.provider != 'local' && secrets.NIMBA_AI_KEY || '' }}
           provider: ${{ inputs.provider }}
           model: ${{ inputs.model }}
           endpoint: ${{ inputs.endpoint }}
