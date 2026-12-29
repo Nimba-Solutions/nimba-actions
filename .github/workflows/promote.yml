@@ -77,7 +77,7 @@ jobs:
           persist-credentials: false
       - name: Promote the verified version
         id: release
-        uses: Nimba-Solutions/nimba-actions/run@edf52b720c77f360b1d4a3ba446f86cb0dbf044d
+        uses: Nimba-Solutions/nimba-actions/run@a76b59202b4e16f0c534deb6633f0cf80e2a7ead
         with:
           flow: ci_promote_unlocked
           org: devhub

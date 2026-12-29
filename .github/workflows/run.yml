@@ -92,7 +92,7 @@ jobs:
       - name: Build unlocked package
         id: build
         if: inputs.operation == 'feature-build' || inputs.operation == 'beta'
-        uses: Nimba-Solutions/nimba-actions/run@edf52b720c77f360b1d4a3ba446f86cb0dbf044d
+        uses: Nimba-Solutions/nimba-actions/run@a76b59202b4e16f0c534deb6633f0cf80e2a7ead
         env:
           GITHUB_TOKEN: ${{ github.token }}
         with:
@@ -104,7 +104,7 @@ jobs:
       - name: Validate source or test the built version
         id: test
         if: inputs.operation == 'source' || inputs.operation == 'test'
-        uses: Nimba-Solutions/nimba-actions/run@edf52b720c77f360b1d4a3ba446f86cb0dbf044d
+        uses: Nimba-Solutions/nimba-actions/run@a76b59202b4e16f0c534deb6633f0cf80e2a7ead
         env:
           GITHUB_TOKEN: ${{ github.token }}
         with:
