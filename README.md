@@ -69,11 +69,11 @@ Only enable `NIMBA_REVIEWED_PRS=enabled` after configuring required reviewers fo
 
 ## Diagnose failed source checks
 
-Recovery is optional. It requires Nimba Actions `v0.3.0` and Nimba CLI `0.1.0-beta.6` or later. Set `NIMBA_VERSION` and `NIMBA_SHA256` to the matching CLI release and digest.
+Recovery is optional. With Nimba Actions `v0.4.0`, the recovery job runs Qwen3 4B on the GitHub runner by default. You need no model API key. Set `NIMBA_VERSION` and `NIMBA_SHA256` to Nimba CLI `0.1.0-beta.6` or later and its matching digest.
 
-On the default branch, save the feature caller as `.github/workflows/nimba-feature.yml`. Give it the workflow name `Check Salesforce source`, trigger it on `pull_request`, and set `capture-failure: true` on the job that calls `feature.yml`. The caller can use `v0.2.0` or `v0.3.0`. Keep the validation approval policy described above.
+On the default branch, save the feature caller as `.github/workflows/nimba-feature.yml`. Give it the workflow name `Check Salesforce source`, trigger it on `pull_request`, and set `capture-failure: true` on the job that calls `feature.yml`. Choose one version of the feature workflow from `v0.2.0`, `v0.3.0` or `v0.4.0`. Keep the validation approval policy described above.
 
-Add the repository or organization secrets `NIMBA_RUNTIME_TOKEN` and `NIMBA_AI_KEY`. The latter authorizes sending structured failure details to the selected provider. Review the default branch’s `nimba.yml` for custom recovery instructions. Save this second caller as `.github/workflows/nimba-recover.yml` on the default branch.
+Set `NIMBA_RUNTIME_TOKEN` as a repository or organization secret for private CLI downloads. The recovery job has no access to the validation environment’s secrets. Review the default branch’s `nimba.yml` for custom recovery instructions. Save this second caller as `.github/workflows/nimba-recover.yml` on the default branch.
 
 ```yaml
 name: Diagnose Salesforce failures
@@ -88,17 +88,14 @@ permissions:
 jobs:
   diagnose:
     if: github.event.workflow_run.conclusion == 'failure'
-    uses: Nimba-Solutions/nimba-actions/.github/workflows/recover.yml@v0.3.0
-    with:
-      mode: analyze
-      provider: openai
-      model: gpt-4.1-mini
+    uses: Nimba-Solutions/nimba-actions/.github/workflows/recover.yml@v0.4.0
     secrets:
       NIMBA_RUNTIME_TOKEN: ${{ secrets.NIMBA_RUNTIME_TOKEN }}
-      NIMBA_AI_KEY: ${{ secrets.NIMBA_AI_KEY }}
 ```
 
-For Anthropic, set `provider: anthropic` and choose a model. For a compatible server, set `provider: openai-compatible`, `model` and an HTTPS base URL such as `https://models.example.org/v1` for `endpoint`. Flowkit appends `/chat/completions`. Keep these settings in the trusted caller.
+The defaults are `provider: local`, `model: qwen3-4b` and `mode: analyze`. The first run downloads about 2.5 GB of model weights. GitHub Actions caches the weights. Nimba verifies their checksum and the llama.cpp server checksum before each launch. Inference uses runner CPU time. The server stops after diagnosis. A local failure never triggers an external model call.
+
+To send evidence to an external provider, pass `NIMBA_AI_KEY: ${{ secrets.NIMBA_AI_KEY }}` alongside the runtime secret and select a provider under `with`. When upgrading an existing OpenAI caller, specify `provider: openai` to keep using OpenAI. The default OpenAI model is `gpt-4.1-mini`. For Anthropic, set `provider: anthropic` and choose a model. For a compatible server, set `provider: openai-compatible`, `model` and an HTTPS base URL such as `https://models.example.org/v1` for `endpoint`. Flowkit appends `/chat/completions`.
 
 Open the recovery job summary for the diagnosis and evidence IDs. Recovery requires an open pull request from the same repository against the default branch. The author and run actors must be human writers. A changed feature caller, stale revision or incomplete report stops recovery. Run source validation again after the branch changes.
 

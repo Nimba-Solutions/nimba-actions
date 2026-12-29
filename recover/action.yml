@@ -11,19 +11,19 @@ inputs:
     description: SHA-256 digest of the release tarball.
     required: true
   key:
-    description: Model API key.
-    required: true
+    description: API key for an external provider.
+    required: false
   provider:
-    description: Model provider.
-    required: true
+    description: Choose local, openai, anthropic or openai-compatible.
+    default: local
   model:
-    description: Model ID.
-    required: true
+    description: Model ID. Defaults to qwen3-4b locally or gpt-4.1-mini for OpenAI.
+    default: ''
   endpoint:
     description: Custom model endpoint.
   mode:
     description: Choose analyze or repair.
-    required: true
+    default: analyze
 runs:
   using: composite
   steps:
@@ -41,12 +41,18 @@ runs:
         version: ${{ inputs.version }}
         sha256: ${{ inputs.sha256 }}
         sf-version: '2.162.7'
+    - name: Cache Qwen weights
+      if: inputs.provider == 'local'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/nimba-qwen3-4b.gguf
+        key: nimba-qwen3-4b-3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597
     - name: Diagnose the validated evidence
       shell: bash
       env:
         RECOVERY_DIR: ${{ steps.verify.outputs.dir }}
         NIMBA_AI_MODE: ${{ inputs.mode }}
-        NIMBA_AI_KEY: ${{ inputs.key }}
+        NIMBA_AI_KEY: ${{ inputs.provider != 'local' && inputs.key || '' }}
         NIMBA_AI_PROVIDER: ${{ inputs.provider }}
         NIMBA_AI_MODEL: ${{ inputs.model }}
         NIMBA_AI_ENDPOINT: ${{ inputs.endpoint }}

@@ -16,6 +16,7 @@ import yaml
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root / "src"))
 import recovery
+import local_model
 import source_run as source
 
 base, head, tested = ("a" * 40, "b" * 40, "c" * 40)
@@ -177,6 +178,49 @@ class Guards(unittest.TestCase):
             self.assertNotIn("GIT_CONFIG_VALUE_0", update.kwargs["env"])
             self.assertEqual(update.args[0][1:], ["update-ref", "HEAD", head])
 
+    def test_local_provider_is_private_and_stops_after_failure(self):
+        with patch.object(local_model, "fetch"), patch.object(local_model, "ready"), \
+                patch.object(local_model.subprocess, "run"), patch.object(local_model.subprocess, "Popen") as start:
+            process = start.return_value
+            process.poll.return_value = None
+            with self.assertRaisesRegex(RuntimeError, "client failed"):
+                with local_model.provider(dict(RUNNER_TEMP=str(self.dir), NIMBA_AI_KEY="hosted")) as settings:
+                    self.assertTrue(settings["NIMBA_AI_ENDPOINT"].startswith("http://127.0.0.1:"))
+                    self.assertEqual(settings["NIMBA_AI_PROVIDER"], "openai-compatible")
+                    self.assertNotEqual(settings["NIMBA_AI_KEY"], "hosted")
+                    self.assertNotIn("hosted", str(start.call_args))
+                    self.assertEqual(set(start.call_args.kwargs["env"]), {"PATH", "LD_LIBRARY_PATH"})
+                    raise RuntimeError("client failed")
+            process.terminate.assert_called_once()
+            process.wait.assert_called_once()
+            self.assertFalse(start.call_args.kwargs["cwd"].exists())
+
+    def test_cache_verification_and_corruption(self):
+        path = self.dir / "weights"
+        path.write_bytes(b"expected")
+        digest = hashlib.sha256(b"expected").hexdigest()
+        with patch.object(local_model.subprocess, "run") as run:
+            local_model.fetch("unused", digest, path)
+            run.assert_not_called()
+            path.write_bytes(b"corrupt")
+            with self.assertRaises(ValueError):
+                local_model.fetch("unused", digest, path)
+            run.assert_called_once()
+
+    def test_provider_selection(self):
+        with patch.object(local_model, "local_model") as local:
+            for invalid in [dict(NIMBA_AI_MODEL="other"), dict(NIMBA_AI_ENDPOINT="https://example.org"),
+                            dict(NIMBA_AI_PROVIDER="openai"), dict(NIMBA_AI_PROVIDER="unknown")]:
+                with self.assertRaises(ValueError), local_model.provider(invalid):
+                    self.fail()
+            with local_model.provider(dict(NIMBA_AI_PROVIDER="openai", NIMBA_AI_KEY="key")) as settings:
+                self.assertEqual(settings["NIMBA_AI_MODEL"], "gpt-4.1-mini")
+            remote = dict(NIMBA_AI_PROVIDER="openai-compatible", NIMBA_AI_KEY="key",
+                          NIMBA_AI_MODEL="custom", NIMBA_AI_ENDPOINT="https://example.org")
+            with local_model.provider(remote) as settings:
+                self.assertEqual(settings, remote)
+            local.assert_not_called()
+
     def test_workflow(self):
         workflow = yaml.safe_load((root / ".github/workflows/recover.yml").read_text())
         self.assertEqual(set(workflow[True]["workflow_call"]["secrets"]), {"NIMBA_RUNTIME_TOKEN", "NIMBA_AI_KEY"})
@@ -186,7 +230,16 @@ class Guards(unittest.TestCase):
         self.assertIn(source.CALLER, job["if"])
         action = yaml.safe_load((root / "recover/action.yml").read_text())
         self.assertEqual(set(action["inputs"]), set(job["steps"][-1]["with"]))
-        verify, setup, model, publish, upload = action["runs"]["steps"]
+        verify, setup, cache, model, publish, upload = action["runs"]["steps"]
+        call = workflow[True]["workflow_call"]
+        self.assertFalse(call["secrets"]["NIMBA_AI_KEY"]["required"])
+        for field, expected in (("provider", "local"), ("model", ""), ("mode", "analyze")):
+            self.assertEqual(call["inputs"][field]["default"], expected)
+            self.assertEqual(action["inputs"][field]["default"], expected)
+        self.assertFalse(action["inputs"]["key"]["required"])
+        self.assertEqual(cache["if"], "inputs.provider == 'local'")
+        self.assertTrue(cache["with"]["key"].endswith(local_model.MODEL_SHA))
+        self.assertEqual(cache["with"]["path"], "${{ runner.temp }}/nimba-qwen3-4b.gguf")
         self.assertEqual(setup["uses"], "Nimba-Solutions/nimba-actions/setup@v0.3.0")
         self.assertFalse(any("checkout" in str(s) or "/auth@" in str(s) for s in job["steps"] + action["runs"]["steps"]))
         self.assertNotIn("GH_TOKEN", model["env"])

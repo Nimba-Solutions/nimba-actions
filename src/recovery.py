@@ -10,6 +10,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+from local_model import provider
 from source_run import CALLER, MAX_JSON, IncompleteReport, check_run, download, request, require, sha
 
 
@@ -93,24 +94,23 @@ def diagnose():
     require(directory.is_absolute() and cli.is_absolute())
     failure = directory / "failure.json"
     args = ["node", cli, "recover", failure, "--json", "--config", directory / "nimba.yml"]
-    require(env["NIMBA_AI_KEY"].strip() and env["NIMBA_AI_MODE"] in ("analyze", "repair"))
-    require(env["NIMBA_AI_PROVIDER"] in ("openai", "anthropic", "openai-compatible"))
+    require(env["NIMBA_AI_MODE"] in ("analyze", "repair"))
     if env["NIMBA_AI_MODE"] == "repair":
         args.extend(["--patch", directory / "output.patch", "--source", directory / "source"])
-    settings = {key: env[key] for key in ("PATH", "NIMBA_AI_MODE", "NIMBA_AI_PROVIDER", "NIMBA_AI_MODEL", "NIMBA_AI_KEY")}
-    if env.get("NIMBA_AI_ENDPOINT"):
-        settings["NIMBA_AI_ENDPOINT"] = env["NIMBA_AI_ENDPOINT"]
-    execution = subprocess.run(args, cwd=directory, env=settings, stdout=subprocess.PIPE,
-                               stderr=subprocess.DEVNULL, timeout=240, check=True)
-    require(len(execution.stdout) <= MAX_JSON and env["NIMBA_AI_KEY"].encode() not in execution.stdout)
+    with provider(env) as model:
+        key = model["NIMBA_AI_KEY"]
+        settings = dict(model, PATH=env["PATH"], NIMBA_AI_MODE=env["NIMBA_AI_MODE"])
+        execution = subprocess.run(args, cwd=directory, env=settings, stdout=subprocess.PIPE,
+                                   stderr=subprocess.DEVNULL, timeout=480, check=True)
+    require(len(execution.stdout) <= MAX_JSON and key.encode() not in execution.stdout)
     result = json.loads(execution.stdout)
     rendered = summary(result, json.loads(failure.read_text()))
-    require(env["NIMBA_AI_KEY"] not in rendered)
+    require(key not in rendered)
     patch = directory / "output.patch"
     if patch.exists():
         require(env["NIMBA_AI_MODE"] == "repair" and result["next"] == "propose")
         require(patch.is_file() and not patch.is_symlink())
-        require(0 < patch.stat().st_size <= 256 * 1024 and env["NIMBA_AI_KEY"].encode() not in patch.read_bytes())
+        require(0 < patch.stat().st_size <= 256 * 1024 and key.encode() not in patch.read_bytes())
     (directory / "summary").write_text(rendered)
 
 
