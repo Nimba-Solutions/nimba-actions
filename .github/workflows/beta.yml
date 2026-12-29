@@ -2,6 +2,8 @@ name: Build and test an unlocked beta
 on:
   workflow_call:
     secrets:
+      BETA_AUTH_URL:
+        required: false
       NIMBA_RUNTIME_TOKEN:
         required: false
       VALIDATION_AUTH_URL:
@@ -26,6 +28,7 @@ jobs:
   build:
     uses: ./.github/workflows/run.yml
     secrets:
+      DEV_HUB_AUTH_URL: ${{ secrets.BETA_AUTH_URL }}
       NIMBA_RUNTIME_TOKEN: ${{ secrets.NIMBA_RUNTIME_TOKEN }}
     with:
       operation: beta
