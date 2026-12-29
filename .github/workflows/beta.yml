@@ -26,6 +26,7 @@ concurrency:
 
 jobs:
   build:
+    name: Dev Hub
     uses: ./.github/workflows/run.yml
     secrets:
       DEV_HUB_AUTH_URL: ${{ secrets.BETA_AUTH_URL }}
@@ -33,6 +34,7 @@ jobs:
     with:
       operation: beta
   install:
+    name: Scratch org
     needs: build
     uses: ./.github/workflows/run.yml
     secrets:
@@ -43,12 +45,14 @@ jobs:
       version-id: ${{ needs.build.outputs.version-id }}
       dependencies: ${{ needs.build.outputs.dependencies }}
   record:
+    name: Save tested beta for promotion
     needs: [build, install]
     runs-on: ubuntu-24.04
     outputs:
       version-id: ${{ steps.record.outputs.id }}
     steps:
-      - id: record
+      - name: Verify package IDs and record the tested version
+        id: record
         env:
           VERSION: ${{ needs.build.outputs.version-id }}
           PACKAGE: ${{ needs.build.outputs.package-id }}
@@ -61,7 +65,8 @@ jobs:
           jq -n '{repository:env.GITHUB_REPOSITORY, sha:env.GITHUB_SHA, run:env.GITHUB_RUN_ID, package:env.PACKAGE, version:env.VERSION, number:env.NUMBER, dependencies:(env.DEPS|fromjson)}' > beta.json
           echo "id=$VERSION" >> "$GITHUB_OUTPUT"
           echo "Tested **$NUMBER** ($VERSION) from $GITHUB_SHA in run $GITHUB_RUN_ID." >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - name: Upload the tested beta record
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: tested-beta-${{ github.run_attempt }}
           path: beta.json

@@ -21,6 +21,7 @@ permissions:
 
 jobs:
   source:
+    name: Source validation
     uses: ./.github/workflows/run.yml
     secrets:
       NIMBA_RUNTIME_TOKEN: ${{ secrets.NIMBA_RUNTIME_TOKEN }}
@@ -28,6 +29,7 @@ jobs:
     with:
       operation: source
   build:
+    name: Dev Hub
     if: inputs.test-package
     uses: ./.github/workflows/run.yml
     secrets:
@@ -36,6 +38,7 @@ jobs:
     with:
       operation: feature-build
   install:
+    name: Scratch org
     needs: build
     uses: ./.github/workflows/run.yml
     secrets:

@@ -20,7 +20,11 @@ def steps(workflow, job):
 
 refs = set()
 for workflow in ("feature", "beta", "install", "promote", "run"):
-    for job in jobs(workflow).values():
+    names = set()
+    for key, job in jobs(workflow).items():
+        name = job.get("name", "").strip()
+        assert name and name.lower() != key and name not in names, (workflow, key)
+        names.add(name)
         if "uses" in job:
             secrets = job["secrets"]
             assert secrets["NIMBA_RUNTIME_TOKEN"] == "${{ secrets.NIMBA_RUNTIME_TOKEN }}"
@@ -34,6 +38,10 @@ for workflow in ("feature", "beta", "install", "promote", "run"):
             if action.startswith("Nimba-Solutions/nimba-actions/"):
                 refs.add(action.split("@")[1])
 assert len(refs) == 1 and next(iter(refs)).startswith("v"), refs
+
+for label in ("Build unlocked beta", "Build feature package", "Deploy source and run Apex tests",
+              "Install package and run Apex tests"):
+    assert label in jobs("run")["run"]["name"], label
 
 
 def check(code, ok=True, **env):

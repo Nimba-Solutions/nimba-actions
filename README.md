@@ -38,7 +38,8 @@ permissions:
   pull-requests: read
 jobs:
   beta:
-    uses: Nimba-Solutions/nimba-actions/.github/workflows/beta.yml@v0.1.0-beta.2
+    name: Release beta
+    uses: Nimba-Solutions/nimba-actions/.github/workflows/beta.yml@v0.1.0-beta.3
 ```
 
 Run each workflow manually on the default branch. Give each caller `contents: read` and `pull-requests: read`, plus `actions: read` for install and promotion.
