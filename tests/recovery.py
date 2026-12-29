@@ -248,16 +248,14 @@ class Guards(unittest.TestCase):
         self.assertIn(source.CALLER, job["if"])
         action = yaml.safe_load((root / "recover/action.yml").read_text())
         self.assertEqual(set(action["inputs"]), set(job["steps"][-1]["with"]))
-        verify, setup, cache, model, publish, upload = action["runs"]["steps"]
+        verify, setup, model, publish, upload = action["runs"]["steps"]
         call = workflow[True]["workflow_call"]
         self.assertFalse(call["secrets"]["NIMBA_AI_KEY"]["required"])
         for field, expected in (("provider", "local"), ("model", ""), ("mode", "analyze")):
             self.assertEqual(call["inputs"][field]["default"], expected)
             self.assertEqual(action["inputs"][field]["default"], expected)
         self.assertFalse(action["inputs"]["key"]["required"])
-        self.assertEqual(cache["if"], "inputs.provider == 'local'")
-        self.assertTrue(cache["with"]["key"].endswith(local_model.MODEL_SHA))
-        self.assertEqual(cache["with"]["path"], "${{ runner.temp }}/nimba-qwen3-4b.gguf")
+        self.assertNotIn("actions/cache", str(action["runs"]["steps"]))
         self.assertEqual(setup["uses"], "Nimba-Solutions/nimba-actions/setup@v0.3.0")
         self.assertFalse(any("checkout" in str(s) or "/auth@" in str(s) for s in job["steps"] + action["runs"]["steps"]))
         self.assertNotIn("GH_TOKEN", model["env"])
