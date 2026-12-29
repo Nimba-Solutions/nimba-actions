@@ -39,7 +39,7 @@ permissions:
 jobs:
   beta:
     name: Release beta
-    uses: Nimba-Solutions/nimba-actions/.github/workflows/beta.yml@v0.1.0-beta.6
+    uses: Nimba-Solutions/nimba-actions/.github/workflows/beta.yml@v0.1.0-beta.7
 ```
 
 Run each workflow manually on the default branch. Give each caller `contents: read` and `pull-requests: read`, plus `actions: read` for install and promotion.
@@ -72,7 +72,7 @@ Trigger the beta caller on pushes to the default branch. To publish installation
     permissions:
       contents: write
     steps:
-      - uses: Nimba-Solutions/nimba-actions/publish@v0.1.0-beta.6
+      - uses: Nimba-Solutions/nimba-actions/publish@v0.1.0-beta.7
         with:
           channel: beta
           version-id: ${{ needs.beta.outputs.version-id }}

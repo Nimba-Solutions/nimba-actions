@@ -42,7 +42,18 @@ runs:
           [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" == "$GITHUB_SHA" ]]
           url=$(jq -r .url <<< "$existing")
         else
-          url=$(gh release create "$tag" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$NUMBER" --notes "$notes" "${flags[@]}")
+          api="repos/$GITHUB_REPOSITORY/releases"
+          history=$(gh api --paginate --slurp "$api?per_page=100" | node "$GITHUB_ACTION_PATH/notes.mjs")
+          changes=$(jq -r .notes <<< "$history")
+          if [[ -z "$changes" ]]; then
+            previous=$(jq -r .from <<< "$history")
+            args=()
+            if [[ -n "$previous" ]]; then args+=(-f "previous_tag_name=$previous"); fi
+            changes=$(gh api -X POST "$api/generate-notes" -f "tag_name=$tag" -f "target_commitish=$GITHUB_SHA" "${args[@]}" --jq .body)
+          fi
+          [[ -n "$changes" ]] || exit 1
+          url=$(printf '%s\n\n<!-- nimba:installation -->\n## Installation\n\n%s\n' "$changes" "$notes" |
+            gh release create "$tag" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$NUMBER" --notes-file - "${flags[@]}")
         fi
         [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" == "$GITHUB_SHA" ]]
         echo "### [Published $tag]($url)" >> "$GITHUB_STEP_SUMMARY"

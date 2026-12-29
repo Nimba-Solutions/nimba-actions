@@ -144,19 +144,23 @@ for op, access, ok in [("source", "admin", True), ("feature-build", "write", Tru
 check(writer, False, OP="source", TRUSTED="false", REVIEWED_PR="false", WRITER_PR="false")
 
 publish = yaml.safe_load((root / "publish/action.yml").read_text())["runs"]["steps"][0]["run"]
-publish_env = dict(DEFAULT_BRANCH="main", GITHUB_SERVER_URL="https://github.com", VERSION=version, NUMBER="0.13.0.1")
+publish_env = dict(DEFAULT_BRANCH="main", GITHUB_SERVER_URL="https://github.com", VERSION=version,
+                   NUMBER="7.13.3.42", GITHUB_ACTION_PATH=(root / "publish").as_posix())
 fake_gh = """
 gh() {
   case "$1 $2" in
     "release view") return 1 ;;
     "release create")
-      [[ "$*" == *"--target $GITHUB_SHA"* ]] || return 1
+      body=$(cat)
+      [[ "$3" == "$CHANNEL/$NUMBER" && "$*" == *"--target $GITHUB_SHA"* ]] || return 1
       if [[ "$CHANNEL" == beta ]]; then
-        [[ "$*" == *--prerelease* && "$*" != *login.salesforce.com* ]] || return 1
+        [[ "$*" == *--prerelease* && "$body" != *login.salesforce.com* && "$body" == *generated* ]] || return 1
       else
-        [[ "$*" != *--prerelease* && "$*" == *login.salesforce.com* ]] || return 1
+        [[ "$*" != *--prerelease* && "$body" == *login.salesforce.com* && "$body" == *first*second* ]] || return 1
       fi
       echo "https://github.com/owner/app/releases/tag/$3" ;;
+    "api --paginate") echo '[[{"tag_name":"beta/7.13.3.42","body":"second"}],[{"tag_name":"beta/7.12.3.42","body":"first"}]]' ;;
+    "api -X") [[ "$*" == *previous_tag_name=beta/7.12.3.42* ]] || return 1; echo generated ;;
     "api "*) echo "$GITHUB_SHA" ;;
     *) return 1 ;;
   esac
@@ -175,13 +179,13 @@ for approval, commit, ok in [("APPROVED", "a", True), ("APPROVED", "b", False), 
 
 record_steps = steps("beta", "record")
 package_id = "0Ho" + "0" * 12
-record_env = dict(VERSION=version, PACKAGE=package_id, DEPS=deps, NUMBER="0.13.0.1")
+record_env = dict(VERSION=version, PACKAGE=package_id, DEPS=deps, NUMBER="7.13.3.42")
 save = record_steps[0]["run"].replace(" > beta.json", "")
 tested = check(save, **record_env)
 assert json.loads(tested)["dependencies"] == json.loads(deps)
 check(save, False, **{**record_env, "NUMBER": "invalid"})
 report = check(record_steps[-1]["run"].replace(' >> "$GITHUB_STEP_SUMMARY"', ""), **record_env)
-assert "p0=" + version in report and "<code>15</code>" in report and "0.13.0.1" in report
+assert "p0=" + version in report and "<code>15</code>" in report and "7.13.3.42" in report
 
 gate = steps("install", "verify")[-1]["run"].replace("record/beta.json", '<<< "$RECORD"')
 check(gate, RUN_ID="15", VERSION=version, RECORD=tested)
