@@ -103,7 +103,7 @@ Set `mode: repair` only if you also authorize sending the full contents of up to
 
 ### Commit a repair to the open pull request
 
-Use `heal.yml@v0.7.0` in place of the read-only recovery caller above when you want Nimba to push a correction. The PR head branch must be unprotected and cannot start with `release/`, `beta/` or `refs/`. The pull request may change only existing Apex classes under `force-app/main/default/classes`. Nimba can edit only implementation classes cited in the deployment failure.
+Use `heal.yml@v0.7.1` in place of the read-only recovery caller above when you want Nimba to push a correction. The PR head branch must be unprotected and cannot start with `release/`, `beta/` or `refs/`. The pull request may change only existing Apex classes under `force-app/main/default/classes`. Nimba can edit only implementation classes cited in the deployment failure.
 
 On the default branch, add this to `nimba.yml`. Use Nimba CLI `0.1.0-beta.7` with Flowkit `0.26.4` or later.
 
@@ -140,13 +140,13 @@ jobs:
     if: >-
       (github.event_name == 'workflow_dispatch' && github.actor == 'github-actions[bot]') ||
       (github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.actor.type == 'User')
-    uses: Nimba-Solutions/nimba-actions/.github/workflows/heal.yml@v0.7.0
+    uses: Nimba-Solutions/nimba-actions/.github/workflows/heal.yml@v0.7.1
     secrets:
       NIMBA_RUNTIME_TOKEN: ${{ secrets.NIMBA_RUNTIME_TOKEN }}
       DEV_HUB_AUTH_URL: ${{ secrets.DEV_HUB_AUTH_URL }}
 ```
 
-Nimba checks the branch head before committing. A separate job validates the resulting merge revision in a fresh scratch org and posts **Nimba / Salesforce repair validation** on the PR commit. It runs `ci_validate_source` even if GitHub pauses other checks after a bot push. If the original PR ran a feature package build, Nimba builds and installs the repaired revision after source validation passes. The PR status includes the package test result. Other required checks remain separate.
+When Salesforce identifies a missing variable and its line, Nimba commits only a single unambiguous identifier correction on that line. The suggested name must already appear in the file. Nimba checks the branch head before committing. A separate job validates the resulting merge revision in a fresh scratch org and posts **Nimba / Salesforce repair validation** on the PR commit. It runs `ci_validate_source` even if GitHub pauses other checks after a bot push. If the original PR ran a feature package build, Nimba builds and installs the repaired revision after source validation passes. The PR status includes the package test result. Other required checks remain separate.
 
 Set `max_attempts` to a positive integer on the default branch. The default is three. Each eligible deployment failure can start a separate GitHub run until the project reaches its budget. Each attempt consumes runner time and a fresh scratch org. GitHub and Salesforce quotas still apply. A stale revision, missing patch or failed cleanup stops the run. Review every commit, including failed attempts. Nimba never approves or merges the PR. Require an approving review on the default branch and dismiss stale approvals when new commits arrive.
 

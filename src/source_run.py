@@ -99,7 +99,7 @@ def recovery_source(get=request, env=os.environ):
     require(run["path"] == ".github/workflows/nimba-recover.yml" and run["run_attempt"] == 1)
     require(run["event"] in ("workflow_run", "workflow_dispatch") and run["conclusion"] in (None, "success"))
     require(run["head_sha"] == env["GITHUB_SHA"] and run["head_branch"] == event["repository"]["default_branch"])
-    require(any(w["path"] == "Nimba-Solutions/nimba-actions/.github/workflows/heal.yml@v0.7.0"
+    require(any(w["path"] == "Nimba-Solutions/nimba-actions/.github/workflows/heal.yml@v0.7.1"
                 for w in run["referenced_workflows"]))
     data = artifact_json(previous, "nimba-retry", env["GITHUB_SHA"], get, MAX_JSON + 1024)
     report = data["report"]
@@ -134,7 +134,7 @@ def check_run(get=request, env=os.environ, context=None):
     workflow = get("actions/workflows/nimba-feature.yml")
     require(workflow["id"] == run["workflow_id"] and workflow["path"] == CALLER and workflow["state"] == "active")
     feature, = [item for item in run["referenced_workflows"] if item["path"].startswith(FEATURE)]
-    require(feature["path"] in [FEATURE + tag for tag in ("v0.2.0", "v0.3.0", "v0.4.0", "v0.4.1", "v0.4.2", "v0.5.0", "v0.6.0", "v0.7.0")])
+    require(feature["path"] in [FEATURE + tag for tag in ("v0.2.0", "v0.3.0", "v0.4.0", "v0.4.1", "v0.4.2", "v0.5.0", "v0.6.0", "v0.7.0", "v0.7.1")])
     original, = source["pull_requests"]
     # GitHub can stop listing the old head on the source run after our commit.
     if previous:

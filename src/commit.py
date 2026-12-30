@@ -30,6 +30,33 @@ def check_tree(base, tested, get=request):
             require(CLASS.fullmatch(path) and before[path][0] == after[path][0] == "100644")
 
 
+def identifier_change(original, proposed, facts):
+    """For a missing variable, keep only the suggested identifier on the reported line."""
+    errors = [fact for fact in facts if fact.get("missingSymbol") and fact["location"].get("line")]
+    if not errors:
+        return proposed
+    before, after = original.splitlines(keepends=True), proposed.splitlines(keepends=True)
+    extra = len(after) - len(before)
+    require(extra >= 0)
+    corrections = set()
+    for fact in errors:
+        i = number(fact["location"]["line"]) - 1
+        if i >= len(before) or before[:i] != after[:i] or before[i+1:] != after[i+extra+1:]:
+            continue
+        name = fact["missingSymbol"].encode("ascii")
+        parts = re.split(rb"\b" + re.escape(name) + rb"\b", before[i].strip())
+        if len(parts) != 2:
+            continue
+        pattern = re.escape(parts[0]) + rb"([A-Za-z]\w{0,79})" + re.escape(parts[1])
+        for line in after[i:i+extra+1]:
+            match = re.fullmatch(pattern, line.strip())
+            if match and match[1] != name and re.search(rb"\b" + match[1] + rb"\b", original):
+                corrected = re.sub(rb"\b" + re.escape(name) + rb"\b", match[1], before[i])
+                corrections.add(b"".join(before[:i] + [corrected] + before[i+1:]))
+    require(len(corrections) == 1)
+    return corrections.pop()
+
+
 def changes(directory, report):
     def git(*args):
         return subprocess.check_output(["git", *args], cwd=directory / "source", timeout=30,
@@ -44,9 +71,13 @@ def changes(directory, report):
     additions = []
     for path in paths:
         require(CLASS.fullmatch(path) and path in allowed)
+        versions = []
         for spec in (head + ":" + path, ":" + path):
             content = git("cat-file", "blob", spec)
             require(0 < len(content) <= 32768 and not re.search(rb"\b(isTest|testMethod)\b", content, re.I))
+            versions.append(content)
+        facts = [item for item in report["evidence"] if item.get("location", {}).get("path") == path]
+        content = identifier_change(*versions, facts)
         additions.append({"path": path, "contents": base64.b64encode(content).decode()})
     return additions
 
