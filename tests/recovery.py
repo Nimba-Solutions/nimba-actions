@@ -91,9 +91,10 @@ class Guards(unittest.TestCase):
         bot = dict(login="github-actions[bot]", type="Bot")
         self.run_data.update(event="workflow_dispatch", actor=bot, triggering_actor=bot, pull_requests=[])
         Path(self.env["GITHUB_EVENT_PATH"]).write_text(json.dumps(
-            dict(repository=repo, action="completed", workflow_run=self.run_data)))
-        self.env.update(MODE="repair", NIMBA_COMMIT_REPAIR="true", GITHUB_ACTOR=bot["login"])
-        path = "Nimba-Solutions/nimba-actions/.github/workflows/heal.yml@v0.8.0"
+            dict(repository=repo, inputs={"failed-run": "42"})))
+        self.env.update(MODE="repair", NIMBA_COMMIT_REPAIR="true", GITHUB_ACTOR=bot["login"],
+                        GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_TRIGGERING_ACTOR=bot["login"])
+        path = "Nimba-Solutions/nimba-actions/.github/workflows/heal.yml@v0.8.1"
         prior = self.api["actions/runs/123"] = dict(id=123, repository=repo, run_attempt=1, head_sha=base,
             head_branch="main", path=".github/workflows/nimba-recover.yml", event="workflow_run",
             conclusion="success", referenced_workflows=[dict(path=path)])
@@ -106,6 +107,7 @@ class Guards(unittest.TestCase):
                                 (self.run_data, "actor", actor), (self.pr["head"], "sha", base),
                                 (signed["verification"], "verified", False),
                                 (signed, "message", "nimba-recovery: 123 (attempt 4/4)"),
+                                (self.env, "GITHUB_ACTOR", "alice"), (self.run_data, "conclusion", "success"),
                                 (prior, "conclusion", "failure"), (self.job, "conclusion", "success")]:
             with patch.dict(obj, {key: value}), self.assertRaises(ValueError):
                 check()
@@ -181,6 +183,10 @@ class Guards(unittest.TestCase):
     def test_only_feature_validates_and_recovery_has_no_salesforce_access(self):
         heal = (root / ".github/workflows/heal.yml").read_text()
         jobs = yaml.safe_load(heal)["jobs"]
+        result = (root / ".github/workflows/feature-result.yml").read_text()
+        self.assertIn("Nimba / Feature validation", result)
+        self.assertIn("gh workflow run nimba-recover.yml", result)
+        self.assertNotIn("checkout@", result)
         self.assertEqual(list(jobs), ["propose", "dispatch"])
         for banned in ("DEV_HUB", "checkout@", "statuses:", "ci_validate_source", "environment:"):
             self.assertNotIn(banned, heal)

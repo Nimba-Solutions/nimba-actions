@@ -141,6 +141,26 @@ def check(code, ok=True, **env):
     return result.stdout
 
 
+feature_result = steps("feature-result", "publish")[0]["run"]
+mock_api = """
+gh() {
+    case "$1 $2" in
+      "api -X") echo "status $RESULT" ;;
+      "workflow run") echo retry ;;
+      *) echo "$TRAILER" ;;
+    esac
+}
+"""
+dispatch = dict(GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_ACTOR="github-actions[bot]",
+                GITHUB_TRIGGERING_ACTOR="github-actions[bot]", HEAD_SHA="a"*40, REPAIR="a"*40,
+                DEFAULT_BRANCH="main", GITHUB_SERVER_URL="https://github.com")
+for result, attempt, expected in [("failure", "3/9", "status failure\nretry"),
+                                  ("failure", "9/9", "status failure"), ("success", "1/9", "status success")]:
+    out = check(mock_api + feature_result, **dispatch, RESULT=result, TRAILER=f"nimba-recovery: 123 (attempt {attempt})")
+    assert out.strip() == expected, out
+check(mock_api + feature_result, False, **dict(dispatch, REPAIR="b"*40), RESULT="success")
+check(mock_api + feature_result, False, **dict(dispatch, GITHUB_ACTOR="user"), RESULT="success")
+
 source = prepare[0]["run"]
 deps = json.dumps([dict(version_id="04t" + "0" * 12)])
 version = "04t" + "1" * 12
