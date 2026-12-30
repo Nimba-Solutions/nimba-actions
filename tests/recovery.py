@@ -96,7 +96,7 @@ class Guards(unittest.TestCase):
             action="completed", repository=repo, workflow_run=self.run_data)))
         self.env.update(MODE="repair", NIMBA_REPAIR_BOT=bot["login"], GITHUB_ACTOR=bot["login"],
                         GITHUB_TRIGGERING_ACTOR=bot["login"])
-        path = "Nimba-Solutions/nimba-actions/.github/workflows/heal.yml@v0.9.0"
+        path = "Nimba-Solutions/nimba-actions/.github/workflows/heal.yml@v0.10.0"
         prior = self.api["actions/runs/123"] = dict(id=123, repository=repo, run_attempt=1, head_sha=base,
             head_branch="main", path=".github/workflows/nimba-recover.yml", event="workflow_run",
             conclusion="success", referenced_workflows=[dict(path=path)])

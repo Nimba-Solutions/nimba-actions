@@ -46,8 +46,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     environment:
-      name: nimba-promotion
-      deployment: false
+      name: Nimba CI (Promotion)
     outputs:
       version-id: ${{ steps.release.outputs.version-id }}
       version-number: ${{ steps.release.outputs.version-number }}

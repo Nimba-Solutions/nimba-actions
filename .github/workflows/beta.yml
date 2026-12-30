@@ -32,8 +32,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     environment:
-      name: nimba-beta
-      deployment: false
+      name: Nimba CI (Beta)
     outputs:
       version-id: ${{ steps.build.outputs.version-id }}
       version-number: ${{ steps.build.outputs.version-number }}
@@ -67,8 +66,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     environment:
-      name: nimba-validation
-      deployment: false
+      name: Nimba CI (Validation)
     steps:
       - name: Prepare Nimba and sign in to the Dev Hub
         uses: Nimba-Solutions/nimba-actions/prepare@v0.3.0
