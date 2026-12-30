@@ -12,7 +12,7 @@ from pathlib import Path
 
 from local_model import provider
 import commit
-from source_run import CALLER, MAX_JSON, IncompleteReport, check_run, download, request, require, sha
+from source_run import CALLER, MAX_JSON, IncompleteReport, check_run, recovery_source, download, request, require, sha
 
 
 def tree(commit, get):
@@ -64,9 +64,9 @@ def output(key, value):
 
 
 def verify():
-    identity = check_run()
-    feedback = os.environ.get("NIMBA_REPAIR_FEEDBACK")
-    report = json.loads(feedback) if feedback else download(identity)
+    context = recovery_source()
+    identity = check_run(context=context)
+    report = context[1] or download(identity)
     require(all(report[key] == value for key, value in identity.items()))
     repair = os.environ["MODE"] == "repair"
     config = inputs(report, repair)
@@ -75,6 +75,7 @@ def verify():
     (root / "failure.json").write_text(json.dumps(report, separators=(",", ":")))
     if repair:
         source(root / "source", identity["revision"]["head"])
+    (root / "round").write_text(str(context[2]))
     output("dir", root)
 
 
@@ -100,10 +101,10 @@ def diagnose():
     cli = Path(env["NIMBA_CLI"])
     require(directory.is_absolute() and cli.is_absolute())
     failure = directory / "failure.json"
-    if os.environ.get("NIMBA_REPAIR_ROUND"):
+    if os.environ.get("NIMBA_COMMIT_REPAIR") == "true":
         policy = subprocess.check_output(["node", Path(__file__).with_name("policy.mjs"), cli, directory / "nimba.yml"],
                                          env={"PATH": env["PATH"]}, timeout=30).decode().strip()
-        require(policy in ("1", "2", "3") and 1 <= int(os.environ["NIMBA_REPAIR_ROUND"]) <= int(policy))
+        require(policy.isdecimal() and 1 <= int((directory / "round").read_text()) <= int(policy))
         (directory / "limit").write_text(policy)
     args = ["node", cli, "recover", failure, "--json", "--config", directory / "nimba.yml"]
     require(env["NIMBA_AI_MODE"] in ("analyze", "repair"))
@@ -143,9 +144,13 @@ def publish():
         text += "\nThe proposed patch is unverified. Review it and run the required checks before merging.\n"
     elif os.environ["MODE"] == "repair":
         text += "\nNo patch was proposed.\n"
-    require(all(report[key] == value for key, value in check_run().items()))
-    if os.environ.get("NIMBA_REPAIR_ROUND") and patch.exists():
-        head, tested, package = commit.apply(directory, report)
+    context = recovery_source()
+    require(all(report[key] == value for key, value in check_run(context=context).items()))
+    if os.environ.get("NIMBA_COMMIT_REPAIR") == "true" and patch.exists():
+        head, tested, package = commit.apply(directory, report, context[0], context[2])
+        output("round", context[2])
+        output("pr", context[0]["pull_requests"][0]["number"])
+        output("source", f"{context[0]['id']}/{context[0]['run_attempt']}/{context[0]['pull_requests'][0]['number']}")
         output("package", str(package).lower())
         output("head", head)
         output("tested", tested)

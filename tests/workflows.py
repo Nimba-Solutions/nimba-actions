@@ -59,10 +59,10 @@ for workflow in ("feature", "beta", "install", "promote"):
         for step in job.get("steps", []):
             assert step["name"], (workflow, key)
             check_action(step)
-assert refs == {"v0.3.0", "v0.6.0"}, refs
+assert refs == {"v0.3.0", "v0.7.0"}, refs
 for key in ("build", "install"):
     setup = steps("feature", key)[0]
-    assert setup["uses"] == prefix + "prepare@v0.6.0"
+    assert setup["uses"] == prefix + "prepare@v0.7.0"
     assert setup["with"]["repair-sha"] == "${{ inputs.repair-sha }}"
 
 

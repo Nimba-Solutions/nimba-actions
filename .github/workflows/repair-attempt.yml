@@ -9,12 +9,6 @@ on:
       NIMBA_AI_KEY:
         required: false
     inputs:
-      attempt:
-        type: number
-        required: true
-      feedback:
-        type: string
-        default: ''
       provider:
         type: string
         default: local
@@ -24,9 +18,6 @@ on:
       endpoint:
         type: string
         default: ''
-    outputs:
-      feedback:
-        value: ${{ jobs.validate.outputs.feedback }}
 
 jobs:
   propose:
@@ -38,6 +29,9 @@ jobs:
       pull-requests: read
       contents: write
     outputs:
+      pr: ${{ steps.repair.outputs.pr }}
+      source: ${{ steps.repair.outputs.source }}
+      round: ${{ steps.repair.outputs.round }}
       package: ${{ steps.repair.outputs.package }}
       head: ${{ steps.repair.outputs.head }}
       tested: ${{ steps.repair.outputs.tested }}
@@ -50,10 +44,9 @@ jobs:
           package-manager-cache: false
       - name: Recheck the PR and commit a validated proposal
         id: repair
-        uses: Nimba-Solutions/nimba-actions/recover@v0.6.0
+        uses: Nimba-Solutions/nimba-actions/recover@v0.7.0
         env:
-          NIMBA_REPAIR_ROUND: ${{ inputs.attempt }}
-          NIMBA_REPAIR_FEEDBACK: ${{ inputs.feedback }}
+          NIMBA_COMMIT_REPAIR: 'true'
         with:
           runtime-token: ${{ secrets.NIMBA_RUNTIME_TOKEN }}
           version: ${{ vars.NIMBA_VERSION }}
@@ -119,9 +112,10 @@ jobs:
       - name: Collect diagnostics for another attempt
         id: result
         if: steps.validate.outcome == 'failure'
-        uses: Nimba-Solutions/nimba-actions/feedback@v0.5.0
+        uses: Nimba-Solutions/nimba-actions/feedback@v0.7.0
         with:
-          attempt: ${{ inputs.attempt }}
+          attempt: ${{ needs.propose.outputs.round }}
+          source: ${{ needs.propose.outputs.source }}
           limit: ${{ needs.propose.outputs.limit }}
           head: ${{ needs.propose.outputs.head }}
           tested: ${{ needs.propose.outputs.tested }}
@@ -147,6 +141,7 @@ jobs:
     if: always() && needs.propose.outputs.head != ''
     runs-on: ubuntu-24.04
     permissions:
+      actions: write
       statuses: write
       pull-requests: read
     steps:
@@ -155,7 +150,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ needs.propose.outputs.head }}
           TESTED: ${{ needs.propose.outputs.tested }}
-          PR: ${{ github.event.workflow_run.pull_requests[0].number }}
+          PR: ${{ needs.propose.outputs.pr }}
           PASSED: ${{ needs.validate.result == 'success' && needs.validate.outputs.outcome == 'success' && (needs.propose.outputs.package == 'false' || needs.package.result == 'success') }}
           RETRY: ${{ needs.validate.outputs.feedback != '' }}
         run: |
@@ -171,3 +166,12 @@ jobs:
             -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --silent
           if [[ "$PASSED" == true && "$state" != success ]]; then exit 1; fi
           if [[ "$PASSED" != true && "$RETRY" != true ]]; then exit 1; fi
+      - name: Start the next attempt on the default branch
+        if: needs.validate.result == 'success' && needs.validate.outputs.feedback == 'ready'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          PR: ${{ needs.propose.outputs.pr }}
+        run: |
+          gh workflow run nimba-recover.yml --repo "$GITHUB_REPOSITORY" --ref "$DEFAULT_BRANCH" \
+            -f previous="$GITHUB_RUN_ID" -f pr="$PR"

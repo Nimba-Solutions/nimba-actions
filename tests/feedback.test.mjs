@@ -10,6 +10,11 @@ test('return only fresh Apex deployment evidence inside the allowed attempts', a
     assert.equal(input.NIMBA_BASE_SHA, 'base')
     return record
   })), record)
+  for (const limit of [4, 17, 1234567]) {
+    const check = n => feedback({ ...env, ATTEMPT: String(n), LIMIT: String(limit) }, async () => record)
+    assert.deepEqual(JSON.parse(await check(limit - 1)), record)
+    await assert.rejects(check(limit), /limit/)
+  }
   for (const ATTEMPT of ['2', '3', '0', 'x']) {
     await assert.rejects(feedback({ ...env, ATTEMPT }, async () => record), /limit/)
   }

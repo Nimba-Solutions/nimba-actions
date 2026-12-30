@@ -9,7 +9,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from source_run import CALLER, NoRedirect, check_writers, number, repair_marker, request, require, sha
+from source_run import CALLER, NoRedirect, check_writers, number, dispatch_pr, signed_attempt, repair_marker, request, require, sha
 
 CLASS = re.compile(r"force-app/main/default/classes/[a-zA-Z][a-zA-Z0-9_]{0,79}\.cls")
 MUTATION = """mutation($input:CreateCommitOnBranchInput!) {
@@ -83,35 +83,37 @@ def package_requested(run, get=request):
 
 def verify_package(env, get=request):
     event = json.loads(Path(env["GITHUB_EVENT_PATH"]).read_text())
-    repo, run = event["repository"], event["workflow_run"]
-    require(env["GITHUB_EVENT_NAME"] == "workflow_run" and env["GITHUB_RUN_ATTEMPT"] == "1")
+    repo = event["repository"]
+    require(env["GITHUB_RUN_ATTEMPT"] == "1")
     require(env["GITHUB_REF"] == "refs/heads/" + repo["default_branch"])
     require(env["GITHUB_WORKFLOW_REF"] == repo["full_name"] + "/.github/workflows/nimba-recover.yml@" + env["GITHUB_REF"])
-    require(run["path"] == CALLER and run["event"] == "pull_request" and run["conclusion"] == "failure")
-    require(run["head_repository"]["id"] == repo["id"])
-    linked, = run["pull_requests"]
+    if env["GITHUB_EVENT_NAME"] == "workflow_run":
+        run = event["workflow_run"]
+        require(run["path"] == CALLER and run["event"] == "pull_request" and run["conclusion"] == "failure")
+        require(run["head_repository"]["id"] == repo["id"])
+        linked, = run["pull_requests"]
+        check_writers(get, (run["actor"]["login"], env["GITHUB_ACTOR"]))
+    else:
+        linked = dict(number=dispatch_pr(event, env))
     pr = get("pulls/" + str(number(linked["number"])))
     require(pr["state"] == "open" and pr["head"]["repo"]["id"] == repo["id"])
     require(pr["base"]["ref"] == repo["default_branch"] and pr["base"]["sha"] == env["GITHUB_SHA"])
-    require(pr["head"]["ref"] == run["head_branch"] and pr["merge_commit_sha"] == sha(env["REPAIR_SHA"]))
-    check_writers(get, (run["actor"]["login"], pr["user"]["login"], env["GITHUB_ACTOR"]))
+    if env["GITHUB_EVENT_NAME"] == "workflow_run":
+        require(pr["head"]["ref"] == run["head_branch"])
+    require(pr["merge_commit_sha"] == sha(env["REPAIR_SHA"]))
+    check_writers(get, [pr["user"]["login"]])
     merged = get("git/commits/" + env["REPAIR_SHA"])
     require([p["sha"] for p in merged["parents"]] == [env["GITHUB_SHA"], pr["head"]["sha"]])
-    head = get("commits/" + sha(pr["head"]["sha"]))
-    require(head["author"]["login"] == "github-actions[bot]" and head["commit"]["verification"]["verified"])
-    require(head["commit"]["message"].splitlines()[-1] in {
-        repair_marker(env, i, limit) for limit in range(1, 4) for i in range(1, limit + 1)})
+    signed_attempt(get, pr["head"]["sha"], env["GITHUB_RUN_ID"])
     check_tree(env["GITHUB_SHA"], env["REPAIR_SHA"], get)
 
 
-def apply(directory, report):
+def apply(directory, report, run, index):
     rev = report["revision"]
-    index = int(os.environ["NIMBA_REPAIR_ROUND"])
     limit = int((directory / "limit").read_text())
-    require(1 <= index <= limit <= 3)
+    require(1 <= index <= limit)
     check_tree(rev["base"], rev["tested"])
     additions = changes(directory, report)
-    run = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())["workflow_run"]
     package = package_requested(run)
     path = "pulls/" + str(number(run["pull_requests"][0]["number"]))
     pr = request(path)

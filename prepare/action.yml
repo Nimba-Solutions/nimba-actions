@@ -57,7 +57,7 @@ runs:
         set -eu
         if [[ -n "${REPAIR_SHA:-}" ]]; then
           [[ "$OP" == feature-build || "$OP" == test ]] || exit 1
-          [[ "$GITHUB_EVENT_NAME" == workflow_run ]] || exit 1
+          [[ "$GITHUB_EVENT_NAME" == workflow_run || "$GITHUB_EVENT_NAME" == workflow_dispatch ]] || exit 1
           /usr/bin/python3 -B "$GITHUB_ACTION_PATH/../src/commit.py"
           TRUSTED=true
         fi

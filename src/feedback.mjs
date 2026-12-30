@@ -1,9 +1,10 @@
-import { appendFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { appendFile, writeFile, mkdtemp } from 'node:fs/promises'
 import { finalize } from './failure.mjs'
 import { maxBytes } from './evidence.mjs'
 
 export async function feedback(env, collect = finalize) {
-  if (!/^[123]$/.test(env.ATTEMPT) || !/^[123]$/.test(env.LIMIT) || Number(env.ATTEMPT) >= Number(env.LIMIT)) {
+  if (![env.ATTEMPT, env.LIMIT].every(value => /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value))) || Number(env.ATTEMPT) >= Number(env.LIMIT)) {
     throw new Error('The repair attempt limit was reached. Review the failed validation.')
   }
   const result = await collect({ ...env, GITHUB_SHA: env.TESTED, NIMBA_BASE_SHA: env.GITHUB_SHA,
@@ -17,7 +18,9 @@ export async function feedback(env, collect = finalize) {
 if (import.meta.main) {
   try {
     const result = await feedback(process.env)
-    await appendFile(process.env.GITHUB_OUTPUT, 'feedback=' + result + '\n')
+    const path = join(await mkdtemp(join(process.env.RUNNER_TEMP, 'retry-')), 'failure.json')
+    await writeFile(path, JSON.stringify({ report: JSON.parse(result), source: process.env.SOURCE_RUN }))
+    await appendFile(process.env.GITHUB_OUTPUT, 'feedback=ready\npath=' + path + '\n')
   } catch (error) {
     console.error('::error::' + error.message)
     process.exitCode = 1
