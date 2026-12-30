@@ -1,0 +1,61 @@
+name: Commit a verified Apex repair
+description: Rebuild trusted inputs and apply the proposed diff to the original head.
+inputs:
+  version:
+    description: Nimba version.
+    required: true
+  sha256:
+    description: Nimba digest.
+    required: true
+  runtime-token:
+    description: Private release token.
+    required: true
+  client-id:
+    description: GitHub App client ID.
+    required: true
+  bot:
+    description: Expected GitHub App bot login.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Install the pinned CLI
+      uses: Nimba-Solutions/nimba-actions/setup@v0.3.0
+      with:
+        runtime-token: ${{ inputs.runtime-token }}
+        version: ${{ inputs.version }}
+        sha256: ${{ inputs.sha256 }}
+        sf-version: '2.162.7'
+    - name: Rebuild trusted inputs from the source run
+      id: verify
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        MODE: repair
+        NIMBA_COMMIT_REPAIR: 'true'
+        NIMBA_REPAIR_BOT: ${{ inputs.bot }}
+      run: /usr/bin/python3 -B "$GITHUB_ACTION_PATH/../src/recovery.py" verify
+    - name: Download the proposal outside the source repository
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      with:
+        name: recovery-patch
+        path: ${{ runner.temp }}/proposal
+    - name: Authenticate for this repository only
+      id: app
+      uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e
+      with:
+        client-id: ${{ inputs.client-id }}
+        permission-contents: write
+    - name: Commit against the verified head
+      shell: bash
+      env:
+        MODE: repair
+        GH_TOKEN: ${{ github.token }}
+        NIMBA_APP_TOKEN: ${{ steps.app.outputs.token }}
+        NIMBA_REPAIR_BOT: ${{ inputs.bot }}
+        APP_SLUG: ${{ steps.app.outputs.app-slug }}
+        RECOVERY_DIR: ${{ steps.verify.outputs.dir }}
+      run: |
+        test "$APP_SLUG[bot]" = "$NIMBA_REPAIR_BOT"
+        mv "$RUNNER_TEMP/proposal/output.patch" "$RECOVERY_DIR/output.patch"
+        /usr/bin/python3 -B "$GITHUB_ACTION_PATH/../src/recovery.py" apply

@@ -22,9 +22,8 @@ function trackedFiles(sha) {
 
 export async function finalize(env) {
   const { GITHUB_REPOSITORY: repository, GITHUB_RUN_ID: id, GITHUB_RUN_ATTEMPT: attempt,
-    GITHUB_SHA: revision, NIMBA_HEAD_SHA: head, NIMBA_BASE_SHA: base,
+    GITHUB_SHA: tested, NIMBA_HEAD_SHA: head, NIMBA_BASE_SHA: base,
     NIMBA_PREPARE: prepare, NIMBA_SCRATCH: scratch, NIMBA_EXECUTE: execute, NIMBA_CLEANUP: deletion } = env
-  const tested = env.NIMBA_TESTED_SHA || revision
   if (![prepare, scratch, execute, deletion].includes('failure')) return
   if (!/^[\w-]{1,39}\/[\w.-]{1,100}$/.test(repository) || !/^[1-9]\d{0,19}$/.test(id) ||
       !/^[1-9]\d{0,8}$/.test(attempt) || ![base, head, tested].every(sha => /^[a-f0-9]{40}$/.test(sha))) {

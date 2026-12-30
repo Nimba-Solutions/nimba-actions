@@ -40,7 +40,9 @@ jobs:
     steps:
       - name: Prepare Nimba and sign in to the Dev Hub
         id: prepare
-        uses: Nimba-Solutions/nimba-actions/prepare@v0.8.0
+        uses: Nimba-Solutions/nimba-actions/prepare@v0.9.0
+        env:
+          NIMBA_REPAIR_BOT: ${{ vars.NIMBA_REPAIR_BOT }}
         with:
           operation: source
           writer-prs: ${{ inputs.writer-prs }}
@@ -67,7 +69,7 @@ jobs:
         run: node "$NIMBA_CLI" org delete feature
       - name: Save source validation failure
         if: failure() && inputs.capture-failure
-        uses: Nimba-Solutions/nimba-actions/failure@v0.8.0
+        uses: Nimba-Solutions/nimba-actions/failure@v0.9.0
         with:
           prepare: ${{ steps.prepare.outcome }}
           scratch: ${{ steps.scratch.outcome }}
@@ -89,7 +91,9 @@ jobs:
       dependencies: ${{ steps.build.outputs.dependencies }}
     steps:
       - name: Prepare Nimba and sign in to the Dev Hub
-        uses: Nimba-Solutions/nimba-actions/prepare@v0.8.0
+        uses: Nimba-Solutions/nimba-actions/prepare@v0.9.0
+        env:
+          NIMBA_REPAIR_BOT: ${{ vars.NIMBA_REPAIR_BOT }}
         with:
           operation: feature-build
           writer-prs: ${{ inputs.writer-prs }}
@@ -121,7 +125,9 @@ jobs:
       deployment: false
     steps:
       - name: Prepare Nimba and sign in to the Dev Hub
-        uses: Nimba-Solutions/nimba-actions/prepare@v0.8.0
+        uses: Nimba-Solutions/nimba-actions/prepare@v0.9.0
+        env:
+          NIMBA_REPAIR_BOT: ${{ vars.NIMBA_REPAIR_BOT }}
         with:
           operation: test
           writer-prs: ${{ inputs.writer-prs }}

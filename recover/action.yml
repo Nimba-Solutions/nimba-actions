@@ -25,28 +25,12 @@ inputs:
     description: Choose analyze or repair.
     default: analyze
 outputs:
-  pr:
-    description: Verified pull request number.
-    value: ${{ steps.publish.outputs.pr }}
-  package:
-    description: The original PR ran a feature package build.
-    value: ${{ steps.publish.outputs.package }}
-  head:
-    description: Repair commit on the pull request.
-    value: ${{ steps.publish.outputs.head }}
-  tested:
-    description: Merge commit for validation.
-    value: ${{ steps.publish.outputs.tested }}
+  patch:
+    description: Path to the proposed correction.
+    value: ${{ steps.publish.outputs.patch }}
 runs:
   using: composite
   steps:
-    - name: Verify the source run and its artifact
-      id: verify
-      shell: bash
-      env:
-        GH_TOKEN: ${{ github.token }}
-        MODE: ${{ inputs.mode }}
-      run: /usr/bin/python3 -B "$GITHUB_ACTION_PATH/../src/recovery.py" verify
     - name: Install the pinned CLI
       uses: Nimba-Solutions/nimba-actions/setup@v0.3.0
       with:
@@ -54,6 +38,13 @@ runs:
         version: ${{ inputs.version }}
         sha256: ${{ inputs.sha256 }}
         sf-version: '2.162.7'
+    - name: Verify the source run and its artifact
+      id: verify
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        MODE: ${{ inputs.mode }}
+      run: /usr/bin/python3 -B "$GITHUB_ACTION_PATH/../src/recovery.py" verify
     - name: Diagnose the validated evidence
       shell: bash
       env:
@@ -73,7 +64,7 @@ runs:
         MODE: ${{ inputs.mode }}
       run: /usr/bin/python3 -B "$GITHUB_ACTION_PATH/../src/recovery.py" publish
     - name: Upload the unverified proposal
-      if: steps.publish.outputs.patch != '' && steps.publish.outputs.head == ''
+      if: steps.publish.outputs.patch != '' && env.NIMBA_COMMIT_REPAIR != 'true'
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: unverified-patch-${{ github.event.workflow_run.id }}-${{ github.event.workflow_run.run_attempt }}

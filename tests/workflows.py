@@ -43,7 +43,7 @@ for step in prepare:
     check_action(step)
     assert step["name"]
 assert prepare[-1]["with"]["persist-credentials"] is False
-assert prepare[-1]["with"]["ref"] == "${{ env.NIMBA_TESTED_SHA || github.sha }}"
+assert prepare[-1]["with"]["ref"] == "${{ github.sha }}"
 
 for workflow in ("feature", "beta", "install", "promote"):
     names = set()
@@ -59,10 +59,10 @@ for workflow in ("feature", "beta", "install", "promote"):
         for step in job.get("steps", []):
             assert step["name"], (workflow, key)
             check_action(step)
-assert refs == {"v0.3.0", "v0.8.0"}, refs
+assert refs == {"v0.3.0", "v0.9.0"}, refs
 for key in ("source", "build", "install"):
     setup = steps("feature", key)[0]
-    assert setup["uses"] == prefix + "prepare@v0.8.0"
+    assert setup["uses"] == prefix + "prepare@v0.9.0"
     assert "repair-sha" not in setup["with"]
 
 
@@ -141,26 +141,7 @@ def check(code, ok=True, **env):
     return result.stdout
 
 
-feature_result = steps("feature-result", "publish")[0]["run"]
-mock_api = """
-gh() {
-    case "$1 $2" in
-      "api -X") echo "status $RESULT" ;;
-      "workflow run") echo retry ;;
-      *) echo "$TRAILER" ;;
-    esac
-}
-"""
-dispatch = dict(GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_ACTOR="github-actions[bot]",
-                GITHUB_TRIGGERING_ACTOR="github-actions[bot]", HEAD_SHA="a"*40, REPAIR="a"*40,
-                DEFAULT_BRANCH="main", GITHUB_SERVER_URL="https://github.com")
-for result, attempt, expected in [("failure", "3/9", "status failure\nretry"),
-                                  ("failure", "9/9", "status failure"), ("success", "1/9", "status success")]:
-    out = check(mock_api + feature_result, **dispatch, RESULT=result, TRAILER=f"nimba-recovery: 123 (attempt {attempt})")
-    assert out.strip() == expected, out
-check(mock_api + feature_result, False, **dict(dispatch, REPAIR="b"*40), RESULT="success")
-check(mock_api + feature_result, False, **dict(dispatch, GITHUB_ACTOR="user"), RESULT="success")
-
+assert not (root / ".github/workflows/feature-result.yml").exists()
 source = prepare[0]["run"]
 deps = json.dumps([dict(version_id="04t" + "0" * 12)])
 version = "04t" + "1" * 12
@@ -184,6 +165,17 @@ for op, access, ok in [("source", "admin", True), ("feature-build", "write", Tru
           TRUSTED="false", REVIEWED_PR="false", WRITER_PR="true", HUB="00D" + "0" * 12,
           VERSION_ID=version, DEPS=deps)
 check(writer, False, OP="source", TRUSTED="false", REVIEWED_PR="false", WRITER_PR="false")
+
+app_guard = writer.replace('/usr/bin/python3 -B "$GITHUB_ACTION_PATH/../src/verify_repair.py"', 'test "$SIGNED" = true')
+for actor, sync, signed, access, ok in [
+    ("example[bot]", "true", "true", "write", True),
+    ("example[bot]", "true", "true", "read", False),
+    ("other[bot]", "true", "true", "write", False),
+    ("example[bot]", "false", "true", "write", False),
+    ("example[bot]", "true", "false", "write", False),
+]:
+    check(app_guard, ok, OP="source", TRUSTED="false", WRITER_PR="true", AUTHOR="A", ACTOR=actor,
+          APP_SYNC=sync, SIGNED=signed, NIMBA_REPAIR_BOT="example[bot]", ACCESS=json.dumps(dict(permission=access)))
 
 publish = yaml.safe_load((root / "publish/action.yml").read_text())["runs"]["steps"][0]["run"]
 publish_env = dict(DEFAULT_BRANCH="main", GITHUB_SERVER_URL="https://github.com", VERSION=version,

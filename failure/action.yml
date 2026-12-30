@@ -25,7 +25,7 @@ runs:
         NIMBA_SCRATCH: ${{ inputs.scratch }}
         NIMBA_EXECUTE: ${{ inputs.execute }}
         NIMBA_CLEANUP: ${{ inputs.cleanup }}
-        NIMBA_BASE_SHA: ${{ github.event.pull_request.base.sha || env.NIMBA_REPAIR_BASE || github.sha }}
+        NIMBA_BASE_SHA: ${{ github.event.pull_request.base.sha || github.sha }}
         NIMBA_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
       run: node "$GITHUB_ACTION_PATH/../src/failure.mjs"
     - name: Upload failure.json

@@ -75,7 +75,11 @@ def verify():
     (root / "failure.json").write_text(json.dumps(report, separators=(",", ":")))
     if repair:
         source(root / "source", identity["revision"]["head"])
-    (root / "round").write_text(str(context[1]))
+    if os.environ.get("NIMBA_COMMIT_REPAIR") == "true":
+        limit = subprocess.check_output(["node", Path(__file__).with_name("policy.mjs"), os.environ["NIMBA_CLI"],
+                                         root / "nimba.yml"], env={"PATH": os.environ["PATH"]}, timeout=30).decode().strip()
+        require(limit.isdecimal() and 1 <= context[1] <= int(limit))
+        (root / "limit").write_text(limit)
     output("dir", root)
 
 
@@ -95,17 +99,23 @@ class DiagnosisError(Exception):
     pass
 
 
+def apply():
+    directory = Path(os.environ["RECOVERY_DIR"])
+    report = json.loads((directory / "failure.json").read_text())
+    context = recovery_source()
+    require(all(report[key] == value for key, value in check_run(context=context).items()))
+    patch = directory / "output.patch"
+    require(not patch.is_symlink() and patch.is_file() and 0 < patch.stat().st_size <= 256 * 1024)
+    head = commit.apply(directory, report, *context)
+    print(f"Committed {head} for pull request validation.")
+
+
 def diagnose():
     env = os.environ
     directory = Path(env["RECOVERY_DIR"])
     cli = Path(env["NIMBA_CLI"])
     require(directory.is_absolute() and cli.is_absolute())
     failure = directory / "failure.json"
-    if os.environ.get("NIMBA_COMMIT_REPAIR") == "true":
-        policy = subprocess.check_output(["node", Path(__file__).with_name("policy.mjs"), cli, directory / "nimba.yml"],
-                                         env={"PATH": env["PATH"]}, timeout=30).decode().strip()
-        require(policy.isdecimal() and 1 <= int((directory / "round").read_text()) <= int(policy))
-        (directory / "limit").write_text(policy)
     args = ["node", cli, "recover", failure, "--json", "--config", directory / "nimba.yml"]
     require(env["NIMBA_AI_MODE"] in ("analyze", "repair"))
     if env["NIMBA_AI_MODE"] == "repair":
@@ -146,13 +156,6 @@ def publish():
         text += "\nNo patch was proposed.\n"
     context = recovery_source()
     require(all(report[key] == value for key, value in check_run(context=context).items()))
-    if os.environ.get("NIMBA_COMMIT_REPAIR") == "true" and patch.exists():
-        head, tested, package = commit.apply(directory, report, context[0], context[1])
-        output("pr", context[0]["pull_requests"][0]["number"])
-        output("package", str(package).lower())
-        output("head", head)
-        output("tested", tested)
-        text += f"\nCommitted `{head}` to the pull request. The feature workflow runs next.\n"
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as file:
         file.write(text)
     if patch.exists():
@@ -161,7 +164,7 @@ def publish():
 
 if __name__ == "__main__":
     try:
-        {"verify": verify, "diagnose": diagnose, "publish": publish}[sys.argv[1]]()
+        {"apply": apply, "verify": verify, "diagnose": diagnose, "publish": publish}[sys.argv[1]]()
     except DiagnosisError as error:
         print(f"::error::{error}")
         sys.exit(1)
