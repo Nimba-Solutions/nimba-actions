@@ -1,5 +1,7 @@
 """Run with python3 -B tests/recovery.py. No credentials or network required."""
 
+import base64
+import subprocess
 import hashlib
 import io
 import json
@@ -83,18 +85,18 @@ class Guards(unittest.TestCase):
     def bot_revision(self):
         self.api["pulls?state=open&base=main&head=owner%3Adev"] = [self.pr]
         signed = dict(verification=dict(verified=True), message="Repair\n\nnimba-recovery: 123 (attempt 1/3)")
-        self.api["commits/" + head] = dict(author=dict(login="github-actions[bot]"), commit=signed)
+        self.api["commits/" + head] = dict(author=dict(login="nimba-ci[bot]"), commit=signed)
         return signed
 
     def test_retry_requires_a_failed_feature_run_on_a_signed_repair(self):
         signed = self.bot_revision()
-        bot = dict(login="github-actions[bot]", type="Bot")
-        self.run_data.update(event="workflow_dispatch", actor=bot, triggering_actor=bot, pull_requests=[])
-        Path(self.env["GITHUB_EVENT_PATH"]).write_text(json.dumps(
-            dict(repository=repo, inputs={"failed-run": "42"})))
-        self.env.update(MODE="repair", NIMBA_COMMIT_REPAIR="true", GITHUB_ACTOR=bot["login"],
-                        GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_TRIGGERING_ACTOR=bot["login"])
-        path = "Nimba-Solutions/nimba-actions/.github/workflows/heal.yml@v0.8.1"
+        bot = dict(login="nimba-ci[bot]", type="Bot")
+        self.run_data.update(actor=bot, triggering_actor=bot)
+        Path(self.env["GITHUB_EVENT_PATH"]).write_text(json.dumps(dict(
+            action="completed", repository=repo, workflow_run=self.run_data)))
+        self.env.update(MODE="repair", NIMBA_REPAIR_BOT=bot["login"], GITHUB_ACTOR=bot["login"],
+                        GITHUB_TRIGGERING_ACTOR=bot["login"])
+        path = "Nimba-Solutions/nimba-actions/.github/workflows/heal.yml@v0.9.0"
         prior = self.api["actions/runs/123"] = dict(id=123, repository=repo, run_attempt=1, head_sha=base,
             head_branch="main", path=".github/workflows/nimba-recover.yml", event="workflow_run",
             conclusion="success", referenced_workflows=[dict(path=path)])
@@ -112,30 +114,10 @@ class Guards(unittest.TestCase):
             with patch.dict(obj, {key: value}), self.assertRaises(ValueError):
                 check()
 
-    def test_repeats_only_the_package_checks_requested_for_this_source_run(self):
-        build = dict(name="Check / Build feature package", head_sha=head, conclusion="failure")
-        jobs = dict(total_count=2, jobs=[self.job, build])
-        self.assertTrue(commit.package_requested(self.run_data, lambda _: jobs))
-        with patch.dict(build, conclusion="skipped"):
-            self.assertFalse(commit.package_requested(self.run_data, lambda _: jobs))
-        with patch.dict(build, head_sha=base), self.assertRaises(ValueError):
-            commit.package_requested(self.run_data, lambda _: jobs)
-
-    def test_feature_dispatch_requires_current_signed_bot_commit_and_exact_merge(self):
-        signed = self.bot_revision()
-        self.env.update(REPAIR_SHA=head, GITHUB_SHA=head, GITHUB_EVENT_NAME="workflow_dispatch",
-                        GITHUB_REF="refs/heads/dev", GITHUB_ACTOR="github-actions[bot]",
-                        GITHUB_TRIGGERING_ACTOR="github-actions[bot]",
-                        GITHUB_WORKFLOW_REF="owner/app/.github/workflows/nimba-feature.yml@refs/heads/dev")
-        for rev in [base, head, tested]:
-            self.api["git/trees/" + rev + "?recursive=1"] = dict(truncated=False, tree=[])
-        verify = lambda: commit.verify_feature(self.env, self.api.__getitem__)
-        self.assertEqual(verify(), (base, tested))
-        for obj, key, value in [(self.env, "REPAIR_SHA", base), (self.env, "GITHUB_ACTOR", "alice"),
-                                (self.env, "GITHUB_EVENT_NAME", "pull_request"), (self.pr, "state", "closed"),
-                                (signed["verification"], "verified", False), (self.pr["base"], "sha", head)]:
-            with patch.dict(obj, {key: value}), self.assertRaises(ValueError):
-                verify()
+    def test_dispatch_cannot_request_repairs(self):
+        self.env["GITHUB_EVENT_NAME"] = "workflow_dispatch"
+        with self.assertRaises(ValueError):
+            source.recovery_source(self.api.__getitem__, self.env)
 
     def test_missing_variable_cannot_duplicate_a_method_or_change_another_line(self):
         facts = [dict(missingSymbol="profleName", location=dict(line=2))]
@@ -163,13 +145,49 @@ class Guards(unittest.TestCase):
         with self.assertRaises(ValueError):
             check("force-app/main/default/classes/Example.cls", "120000")
 
+    def test_commit_job_applies_downloaded_patch_only_to_reported_apex(self):
+        directory = self.dir / "source"
+        directory.mkdir()
+        path = "force-app/main/default/classes/Example.cls"
+        file = directory / path
+        file.parent.mkdir(parents=True)
+        before = "Integer count = 1;\nreturn cout;\n"
+        after = before.replace("cout", "count")
+        file.write_text(before)
+
+        def git(*args):
+            return subprocess.check_output(["git", "-c", "user.name=Test", "-c", "user.email=test@example.org",
+                                            *args], cwd=directory)
+
+        git("init", "-q", "--template=")
+        git("add", path)
+        git("commit", "-qm", "Example")
+        revision = git("rev-parse", "HEAD").decode().strip()
+        file.write_text(after)
+        (self.dir / "output.patch").write_bytes(git("diff"))
+        (self.dir / "limit").write_text("3")
+        file.unlink()
+        self.pr["head"]["sha"] = revision
+        failure = dict(revision=dict(identity["revision"], head=revision), evidence=[
+            dict(code="DEPLOY_FAILED", missingSymbol="cout", location=dict(path=path, line=2))])
+        with patch.object(commit, "check_tree"), patch.object(commit, "request", return_value=self.pr), \
+                patch.object(commit, "commit", return_value=tested) as send:
+            self.assertEqual(commit.apply(self.dir, failure, self.run_data, 2), tested)
+            send.assert_called_once_with(self.pr, revision, [
+                dict(path=path, contents=base64.b64encode(after.encode()).decode())], 2, 3)
+            failure["evidence"][0]["location"]["path"] = "unrelated.cls"
+            with self.assertRaises(ValueError):
+                commit.apply(self.dir, failure, self.run_data, 2)
+            send.assert_called_once()
+
     def test_write_is_bound_to_original_head_and_never_main(self):
-        with patch.dict(os.environ, GITHUB_REPOSITORY="owner/app", GITHUB_RUN_ID="123", GH_TOKEN="test"), \
+        with patch.dict(os.environ, GITHUB_REPOSITORY="owner/app", GITHUB_RUN_ID="123", GH_TOKEN="read", NIMBA_APP_TOKEN="app"), \
                 patch.object(commit, "request", return_value={"protected": False}), \
                 patch.object(commit.urllib.request, "build_opener") as opener:
             opener.return_value.open.return_value.__enter__.return_value = io.StringIO(json.dumps(
                 {"data": {"createCommitOnBranch": {"commit": {"oid": tested}}}}))
             self.assertEqual(commit.commit(self.pr, head, [], 1, 3), tested)
+            self.assertEqual(opener.return_value.open.call_args.args[0].get_header("Authorization"), "Bearer app")
             payload = json.loads(opener.return_value.open.call_args.args[0].data)["variables"]["input"]
             self.assertEqual(payload["expectedHeadOid"], head)
             self.assertEqual(payload["message"]["body"], "nimba-recovery: 123 (attempt 1/3)")
@@ -183,20 +201,16 @@ class Guards(unittest.TestCase):
     def test_only_feature_validates_and_recovery_has_no_salesforce_access(self):
         heal = (root / ".github/workflows/heal.yml").read_text()
         jobs = yaml.safe_load(heal)["jobs"]
-        result = (root / ".github/workflows/feature-result.yml").read_text()
-        self.assertIn("Nimba / Feature validation", result)
-        self.assertIn("gh workflow run nimba-recover.yml", result)
-        self.assertNotIn("checkout@", result)
-        self.assertEqual(list(jobs), ["propose", "dispatch"])
-        for banned in ("DEV_HUB", "checkout@", "statuses:", "ci_validate_source", "environment:"):
+        self.assertEqual(list(jobs), ["propose", "commit"])
+        for banned in ("DEV_HUB", "checkout@", "statuses:", "workflow_dispatch", "environment:"):
             self.assertNotIn(banned, heal)
-        self.assertEqual(jobs["propose"]["permissions"]["actions"], "read")
-        self.assertEqual(jobs["dispatch"]["permissions"], {"actions": "write", "pull-requests": "read"})
-        command = jobs["dispatch"]["steps"][-1]["run"]
-        self.assertIn("gh workflow run nimba-feature.yml", command)
-        self.assertIn('repair-head="$HEAD_SHA"', command)
-        self.assertIn('test-package="$PACKAGE"', command)
-        self.assertIn('.merge_commit_sha == env.TESTED', command)
+        permissions = {"actions": "read", "contents": "read", "pull-requests": "read"}
+        self.assertEqual(jobs["propose"]["permissions"], permissions)
+        self.assertEqual(jobs["commit"]["permissions"], {**permissions, "id-token": "write"})
+        action = yaml.safe_load((root / "commit/action.yml").read_text())
+        token, apply = action["runs"]["steps"][-2:]
+        self.assertEqual(token["with"], {"client-id": "${{ inputs.client-id }}", "permission-contents": "write"})
+        self.assertEqual(apply["env"]["NIMBA_APP_TOKEN"], "${{ steps.app.outputs.token }}")
         feature = yaml.safe_load((root / ".github/workflows/feature.yml").read_text())
         self.assertNotIn("if", feature["jobs"]["source"])
 
@@ -369,7 +383,7 @@ class Guards(unittest.TestCase):
         self.assertIn(source.CALLER, job["if"])
         action = yaml.safe_load((root / "recover/action.yml").read_text())
         self.assertEqual(set(action["inputs"]), set(job["steps"][-1]["with"]))
-        verify, setup, model, publish, upload = action["runs"]["steps"]
+        setup, verify, model, publish, upload = action["runs"]["steps"]
         call = workflow[True]["workflow_call"]
         self.assertFalse(call["secrets"]["NIMBA_AI_KEY"]["required"])
         for field, expected in (("provider", "local"), ("model", ""), ("mode", "analyze")):

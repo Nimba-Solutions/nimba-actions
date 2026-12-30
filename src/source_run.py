@@ -6,7 +6,6 @@ import json
 import os
 import re
 import stat
-import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -70,9 +69,9 @@ def check_writers(get, people):
         require(access["permission"] in ("admin", "write"))
 
 
-def signed_attempt(get, head):
+def signed_attempt(get, head, bot):
     record = get("commits/" + sha(head))
-    require(record["author"]["login"] == "github-actions[bot]" and record["commit"]["verification"]["verified"])
+    require(record["author"]["login"] == bot and record["commit"]["verification"]["verified"])
     trailer = record["commit"]["message"].splitlines()[-1]
     match = re.fullmatch(r"nimba-recovery: ([1-9]\d*) \(attempt ([1-9]\d*)/([1-9]\d*)\)", trailer)
     require(match)
@@ -81,48 +80,25 @@ def signed_attempt(get, head):
     return int(match[1]), index, limit
 
 
-def repaired_pr(get, repo, branch, head):
-    require(branch != repo["default_branch"] and not branch.startswith(("release/", "beta/", "refs/")))
-    params = urllib.parse.urlencode(dict(state="open", base=repo["default_branch"],
-                                         head=repo["full_name"].split("/")[0] + ":" + branch))
-    match, = get("pulls?" + params)
-    pr = get("pulls/" + str(number(match["number"])))
-    require(pr["state"] == "open" and pr["base"]["ref"] == repo["default_branch"])
-    require(pr["head"]["repo"]["id"] == repo["id"] == pr["base"]["repo"]["id"])
-    require(pr["head"]["sha"] == sha(head) and pr["head"]["ref"] == branch)
-    check_writers(get, [pr["user"]["login"]])
-    return pr
-
-
 def recovery_source(get=request, env=os.environ):
     event = json.loads(Path(env["GITHUB_EVENT_PATH"]).read_bytes())
-    if env["GITHUB_EVENT_NAME"] == "workflow_run":
-        require(event["action"] == "completed" and event["workflow_run"]["event"] == "pull_request")
-        return event["workflow_run"], 1
-    require(env["GITHUB_EVENT_NAME"] == "workflow_dispatch")
-    require(env["GITHUB_ACTOR"] == env["GITHUB_TRIGGERING_ACTOR"] == "github-actions[bot]")
-    failed = number(int(event["inputs"]["failed-run"]))
-    # The feature workflow requests its retry just before its last job exits.
-    for _ in range(30):
-        source = get(f"actions/runs/{failed}")
-        require(source["id"] == failed and source["path"] == CALLER)
-        if source["status"] == "completed":
-            break
-        time.sleep(2)
-    require(source["status"] == "completed" and source["conclusion"] == "failure")
-    require(source["event"] == "workflow_dispatch" and env.get("NIMBA_COMMIT_REPAIR") == "true")
-    require(env["MODE"] == "repair" and source["actor"]["login"] == "github-actions[bot]")
-    pr = repaired_pr(get, event["repository"], source["head_branch"], source["head_sha"])
-    previous, index, limit = signed_attempt(get, source["head_sha"])
+    require(env["GITHUB_EVENT_NAME"] == "workflow_run" and event["action"] == "completed")
+    source = event["workflow_run"]
+    require(source["event"] == "pull_request")
+    bot = env.get("NIMBA_REPAIR_BOT")
+    if not bot or source["actor"]["login"] != bot:
+        return source, 1
+    require(source["actor"]["type"] == "Bot" and env["MODE"] == "repair")
+    previous, index, limit = signed_attempt(get, source["head_sha"], bot)
     require(index < limit)
     run = get(f"actions/runs/{previous}")
     require(run["id"] == previous and run["repository"]["id"] == event["repository"]["id"])
     require(run["path"] == ".github/workflows/nimba-recover.yml" and run["run_attempt"] == 1)
-    require(run["event"] in ("workflow_run", "workflow_dispatch") and run["conclusion"] == "success")
+    require(run["event"] == "workflow_run" and run["conclusion"] == "success")
     require(run["head_sha"] == env["GITHUB_SHA"] and run["head_branch"] == event["repository"]["default_branch"])
-    require(any(w["path"] == "Nimba-Solutions/nimba-actions/.github/workflows/heal.yml@v0.8.1"
+    require(any(w["path"] == "Nimba-Solutions/nimba-actions/.github/workflows/heal.yml@v0.9.0"
                 for w in run["referenced_workflows"]))
-    return dict(source, pull_requests=[pr]), index + 1
+    return source, index + 1
 
 
 def check_run(get=request, env=os.environ, context=None):
@@ -137,20 +113,19 @@ def check_run(get=request, env=os.environ, context=None):
     run = get(f"actions/runs/{run_id}")
     for key in ("id", "run_attempt", "workflow_id", "head_sha", "head_branch", "path", "event", "status", "conclusion"):
         require(source[key] == run[key])
-    require(run["path"] == CALLER and run["event"] in ("pull_request", "workflow_dispatch"))
+    require(run["path"] == CALLER and run["event"] == "pull_request")
     require(run["status"] == "completed" and run["conclusion"] == "failure")
     require(run["repository"]["id"] == repo["id"] == run["head_repository"]["id"] == source["head_repository"]["id"])
     require(run["repository"]["full_name"] == run["head_repository"]["full_name"] == name)
     workflow = get("actions/workflows/nimba-feature.yml")
     require(workflow["id"] == run["workflow_id"] and workflow["path"] == CALLER and workflow["state"] == "active")
     feature, = [item for item in run["referenced_workflows"] if item["path"].startswith(FEATURE)]
-    require(feature["path"] in [FEATURE + tag for tag in ("v0.2.0", "v0.3.0", "v0.4.0", "v0.4.1", "v0.4.2", "v0.5.0", "v0.6.0", "v0.7.0", "v0.7.1", "v0.8.0", "v0.8.1")])
+    require(feature["path"] in [FEATURE + tag for tag in ("v0.2.0", "v0.3.0", "v0.4.0", "v0.4.1", "v0.4.2", "v0.5.0", "v0.6.0", "v0.7.0", "v0.7.1", "v0.8.0", "v0.8.1", "v0.9.0")])
     original, = source["pull_requests"]
+    linked, = run["pull_requests"]
     if index > 1:
-        require(run["actor"]["login"] == run["triggering_actor"]["login"] == "github-actions[bot]")
-        linked = original
-    else:
-        linked, = run["pull_requests"]
+        require(run["actor"]["login"] == run["triggering_actor"]["login"] == env["NIMBA_REPAIR_BOT"])
+        require(env["GITHUB_ACTOR"] == env["GITHUB_TRIGGERING_ACTOR"] == env["NIMBA_REPAIR_BOT"])
     require(original["number"] == linked["number"])
     pr = get(f"pulls/{number(linked['number'])}")
     require(pr["state"] == "open" and pr["base"]["ref"] == default)

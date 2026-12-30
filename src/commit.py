@@ -4,12 +4,10 @@ import json
 import os
 import re
 import subprocess
-import time
 import urllib.parse
 import urllib.request
-from pathlib import Path
 
-from source_run import CALLER, NoRedirect, check_writers, number, repaired_pr, signed_attempt, repair_marker, request, require, sha
+from source_run import NoRedirect, number, repair_marker, request, require, sha
 
 CLASS = re.compile(r"force-app/main/default/classes/[a-zA-Z][a-zA-Z0-9_]{0,79}\.cls")
 MUTATION = """mutation($input:CreateCommitOnBranchInput!) {
@@ -94,39 +92,11 @@ def commit(pr, head, additions, index, limit):
                    body=repair_marker(os.environ, index, limit)))
     req = urllib.request.Request("https://api.github.com/graphql",
                                  data=json.dumps(dict(query=MUTATION, variables=dict(input=payload))).encode(),
-                                 headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"], "Content-Type": "application/json"})
+                                 headers={"Authorization": "Bearer " + os.environ["NIMBA_APP_TOKEN"], "Content-Type": "application/json"})
     with urllib.request.build_opener(NoRedirect).open(req, timeout=30) as resp:
         result = json.load(resp)
     require(not result.get("errors"))
     return sha(result["data"]["createCommitOnBranch"]["commit"]["oid"])
-
-
-def package_requested(run, get=request):
-    path = f"actions/runs/{number(run['id'])}/attempts/{number(run['run_attempt'])}/jobs?per_page=100"
-    jobs = get(path)
-    require(jobs["total_count"] == len(jobs["jobs"]))
-    source, = [job for job in jobs["jobs"] if job["name"].endswith(" / Validate Salesforce source")]
-    expected = source["name"].removesuffix("Validate Salesforce source") + "Build feature package"
-    build, = [job for job in jobs["jobs"] if job["name"] == expected]
-    require(build["head_sha"] == run["head_sha"] and build["conclusion"] in ("success", "failure", "skipped"))
-    return build["conclusion"] != "skipped"
-
-
-def verify_feature(env, get=request):
-    repo = json.loads(Path(env["GITHUB_EVENT_PATH"]).read_text())["repository"]
-    head = sha(env["REPAIR_SHA"])
-    require(env["GITHUB_EVENT_NAME"] == "workflow_dispatch" and env["GITHUB_SHA"] == head)
-    require(env["GITHUB_ACTOR"] == env["GITHUB_TRIGGERING_ACTOR"] == "github-actions[bot]")
-    require(env["GITHUB_REF"].startswith("refs/heads/"))
-    require(env["GITHUB_WORKFLOW_REF"] == repo["full_name"] + "/" + CALLER + "@" + env["GITHUB_REF"])
-    branch = env["GITHUB_REF"].removeprefix("refs/heads/")
-    pr = repaired_pr(get, repo, branch, head)
-    signed_attempt(get, head)
-    base, tested = sha(pr["base"]["sha"]), sha(pr["merge_commit_sha"])
-    require([p["sha"] for p in get("git/commits/" + tested)["parents"]] == [base, head])
-    check_tree(base, head, get)
-    check_tree(base, tested, get)
-    return base, tested
 
 
 def apply(directory, report, run, index):
@@ -136,27 +106,7 @@ def apply(directory, report, run, index):
     check_tree(rev["base"], rev["tested"])
     check_tree(rev["base"], rev["head"])
     additions = changes(directory, report)
-    package = package_requested(run)
     path = "pulls/" + str(number(run["pull_requests"][0]["number"]))
     pr = request(path)
     require(pr["base"]["sha"] == rev["base"] and pr["merge_commit_sha"] == rev["tested"])
-    new = commit(pr, rev["head"], additions, index, limit)
-    print(f"Committed {new} to PR #{pr['number']}. Waiting for GitHub to update the merge commit.", flush=True)
-    for _ in range(30):
-        time.sleep(2)
-        current = request(path)
-        require(current["state"] == "open" and current["base"]["sha"] == rev["base"])
-        require(current["head"]["sha"] in (rev["head"], new))
-        tested = current.get("merge_commit_sha")
-        if current["head"]["sha"] == new and tested and tested != rev["tested"]:
-            parents = request("git/commits/" + sha(tested))["parents"]
-            require([p["sha"] for p in parents] == [rev["base"], new])
-            check_tree(rev["base"], tested)
-            return new, tested, package
-    raise TimeoutError()
-
-
-if __name__ == "__main__":
-    base, tested = verify_feature(os.environ)
-    print(f"NIMBA_REPAIR_BASE={base}")
-    print(f"NIMBA_TESTED_SHA={tested}")
+    return commit(pr, rev["head"], additions, index, limit)

@@ -18,41 +18,36 @@ on:
         default: ''
 
 concurrency:
-  group: nimba-repair-${{ github.event.workflow_run.head_sha || github.event.inputs.failed-run }}
+  group: nimba-repair-${{ github.event.workflow_run.head_sha }}
   cancel-in-progress: false
 
 jobs:
   propose:
     if: >-
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
-      ((github.event_name == 'workflow_dispatch' && github.actor == 'github-actions[bot]') ||
-       (github.event_name == 'workflow_run' && github.event.action == 'completed' &&
-        github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'failure' &&
-        github.event.workflow_run.head_repository.id == github.event.repository.id &&
-        github.event.workflow_run.path == '.github/workflows/nimba-feature.yml'))
-    name: Diagnose and commit the Apex correction
+      github.event_name == 'workflow_run' && github.event.action == 'completed' &&
+      github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.head_repository.id == github.event.repository.id &&
+      github.event.workflow_run.path == '.github/workflows/nimba-feature.yml'
+    name: Diagnose the Apex failure
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
       actions: read
       pull-requests: read
-      contents: write
-    outputs:
-      pr: ${{ steps.repair.outputs.pr }}
-      package: ${{ steps.repair.outputs.package }}
-      head: ${{ steps.repair.outputs.head }}
-      tested: ${{ steps.repair.outputs.tested }}
+      contents: read
     steps:
       - name: Select Node.js
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
           node-version: '24'
           package-manager-cache: false
-      - name: Recheck the PR and commit a validated proposal
+      - name: Prepare a correction without write access
         id: repair
-        uses: Nimba-Solutions/nimba-actions/recover@v0.8.1
+        uses: Nimba-Solutions/nimba-actions/recover@v0.9.0
         env:
           NIMBA_COMMIT_REPAIR: 'true'
+          NIMBA_REPAIR_BOT: ${{ vars.NIMBA_REPAIR_BOT }}
         with:
           runtime-token: ${{ secrets.NIMBA_RUNTIME_TOKEN }}
           version: ${{ vars.NIMBA_VERSION }}
@@ -62,29 +57,35 @@ jobs:
           model: ${{ inputs.model }}
           endpoint: ${{ inputs.endpoint }}
           mode: repair
-      - name: Stop if no correction was available
-        if: steps.repair.outputs.head == ''
-        run: echo '::error::No eligible patch. Review the diagnosis.' && exit 1
+      - name: Pass only the proposed patch to the commit job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: recovery-patch
+          path: ${{ steps.repair.outputs.patch }}
+          if-no-files-found: error
+          retention-days: 1
 
-  dispatch:
-    name: Start feature validation on the repaired commit
+  commit:
+    name: Recheck and commit the correction
     needs: propose
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
-      actions: write
+      actions: read
+      contents: read
       pull-requests: read
+      id-token: write
     steps:
-      - name: Run the repository’s feature workflow
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ needs.propose.outputs.pr }}
-          HEAD_SHA: ${{ needs.propose.outputs.head }}
-          TESTED: ${{ needs.propose.outputs.tested }}
-          PACKAGE: ${{ needs.propose.outputs.package }}
-        run: |
-          set -eu
-          branch=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" |
-            jq -er 'select(.state == "open" and .head.sha == env.HEAD_SHA and
-              .merge_commit_sha == env.TESTED and .head.repo.full_name == env.GITHUB_REPOSITORY) | .head.ref')
-          gh workflow run nimba-feature.yml --repo "$GITHUB_REPOSITORY" --ref "$branch" \
-            -f repair-head="$HEAD_SHA" -f test-package="$PACKAGE"
+      - name: Select Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Verify the current PR and publish as the repository app
+        uses: Nimba-Solutions/nimba-actions/commit@v0.9.0
+        with:
+          runtime-token: ${{ secrets.NIMBA_RUNTIME_TOKEN }}
+          version: ${{ vars.NIMBA_VERSION }}
+          sha256: ${{ vars.NIMBA_SHA256 }}
+          client-id: ${{ vars.NIMBA_APP_CLIENT_ID }}
+          bot: ${{ vars.NIMBA_REPAIR_BOT }}

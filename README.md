@@ -39,7 +39,7 @@ permissions:
 jobs:
   beta:
     name: Release beta
-    uses: Nimba-Solutions/nimba-actions/.github/workflows/beta.yml@v0.3.0
+    uses: Nimba-Solutions/nimba-actions/.github/workflows/beta.yml@v0.9.0
 ```
 
 Run each workflow manually on the default branch. Give each caller `contents: read` and `pull-requests: read`, plus `actions: read` for install and promotion.
@@ -57,21 +57,21 @@ If you previously called the internal `run.yml` workflow directly, switch to the
 
 ### Save source validation failures
 
-Use Nimba Actions `v0.2.0` with Nimba CLI `0.1.0-beta.5` or later. Set `capture-failure: true` under `with` in the job that calls `feature.yml`. After a failure, download `nimba-failure-<run ID>-<attempt>-source` from the run summary within seven days. The artifact contains `failure.json`. Successful runs and callers that leave the option off produce no failure artifact.
+Use Nimba Actions `v0.9.0` with Nimba CLI `0.1.0-beta.5` or later. Set `capture-failure: true` under `with` in the job that calls `feature.yml`. After a failure, download `nimba-failure-<run ID>-<attempt>-source` from the run summary within seven days. The artifact contains `failure.json`. Successful runs and callers that leave the option off produce no failure artifact.
 
 The report records setup, validation and cleanup failures separately. It can include component names, tracked file paths and Apex test names. It omits raw logs and assertion messages. An `incomplete` outcome means the action could not collect a complete set of diagnostics, for example when the CLI predates structured failure reporting. Treat the report as untrusted input. Capturing it makes no model requests and leaves the job failed.
 
 ## Pull requests
 
-For automatic feature checks, trigger the caller on `pull_request` against the default branch. Set `test-package: true` to include the feature build and scratch installation. Set `writer-prs: true` only if you trust repository writers to run project code with the validation credentials. This option checks that the PR comes from the same repository and that both the author and event actor have write access. Allow `refs/pull/*/merge` in the validation environment if you restrict deployment branches.
+For automatic feature checks, trigger the caller on `pull_request` against the default branch. Set `test-package: true` to include the feature build and scratch installation. Set `writer-prs: true` only if you trust repository writers to run project code with the validation credentials. For same-repository PRs, Nimba checks the author’s write access and requires either a writer or a signed repair from the configured GitHub App. Allow `refs/pull/*/merge` in the validation environment if you restrict deployment branches.
 
 Only enable `NIMBA_REVIEWED_PRS=enabled` after configuring required reviewers for `nimba-validation`. A project can execute its own code with the credentials of the job. Review all changes to workflows, project tasks and configuration. Forks are excluded. For same-repository pull requests, rerun the check after a different repository reviewer approves the current head commit.
 
 ## Diagnose failed source checks
 
-Recovery is optional. With Nimba Actions `v0.4.2`, the recovery job runs Qwen3 4B on the GitHub runner by default. You need no model API key. Set `NIMBA_VERSION` and `NIMBA_SHA256` to Nimba CLI `0.1.0-beta.6` or later and its matching digest.
+Recovery is optional. The recovery job runs Qwen3 4B on the GitHub runner by default. You need no model API key. Set `NIMBA_VERSION` and `NIMBA_SHA256` to Nimba CLI `0.1.0-beta.6` or later and its matching digest.
 
-On the default branch, save the feature caller as `.github/workflows/nimba-feature.yml`. Give it the workflow name `Check Salesforce source`, trigger it on `pull_request`, and set `capture-failure: true` on the job that calls `feature.yml`. Choose one version of the feature workflow from `v0.2.0`, `v0.3.0`, `v0.4.0`, `v0.4.1`, `v0.4.2`, `v0.5.0`, `v0.6.0`, `v0.7.0`, `v0.7.1`, `v0.8.0` or `v0.8.1`. Keep the validation approval policy described above.
+On the default branch, save the feature caller as `.github/workflows/nimba-feature.yml`. Give it the workflow name `Check Salesforce source`, trigger it on `pull_request`, and set `capture-failure: true` on the job that calls `feature.yml`. Use `feature.yml@v0.9.0`. Keep the validation approval policy described above.
 
 Set `NIMBA_RUNTIME_TOKEN` as a repository or organization secret for private CLI downloads. The recovery job has no access to the validation environment’s secrets. Review the default branch’s `nimba.yml` for custom recovery instructions. Save this second caller as `.github/workflows/nimba-recover.yml` on the default branch.
 
@@ -88,7 +88,7 @@ permissions:
 jobs:
   diagnose:
     if: github.event.workflow_run.conclusion == 'failure'
-    uses: Nimba-Solutions/nimba-actions/.github/workflows/recover.yml@v0.8.1
+    uses: Nimba-Solutions/nimba-actions/.github/workflows/recover.yml@v0.9.0
     secrets:
       NIMBA_RUNTIME_TOKEN: ${{ secrets.NIMBA_RUNTIME_TOKEN }}
 ```
@@ -97,15 +97,15 @@ The defaults are `provider: local`, `model: qwen3-4b` and `mode: analyze`. Each 
 
 To send evidence to an external provider, pass `NIMBA_AI_KEY: ${{ secrets.NIMBA_AI_KEY }}` alongside the runtime secret and select a provider under `with`. When upgrading an existing OpenAI caller, specify `provider: openai` to keep using OpenAI. The default OpenAI model is `gpt-4.1-mini`. For Anthropic, set `provider: anthropic` and choose a model. For a compatible server, set `provider: openai-compatible`, `model` and an HTTPS base URL such as `https://models.example.org/v1` for `endpoint`. Flowkit appends `/chat/completions`.
 
-Open the recovery job summary for the diagnosis and evidence IDs. Recovery requires an open pull request from the same repository against the default branch. The author and run actors must be human writers. A changed feature caller, stale revision or incomplete report stops recovery. Run source validation again after the branch changes.
+Open the recovery job summary for the diagnosis and evidence IDs. Recovery requires an open pull request from the same repository against the default branch. The PR author and the users who trigger the initial run must have write access. A changed feature caller, stale revision or incomplete report stops recovery. Run source validation again after the branch changes.
 
 Set `mode: repair` only if you also authorize sending the full contents of up to five eligible Apex classes to the provider. When a proposal passes the CLI checks and the pull request still matches, download the unverified patch from the recovery run within seven days. Review it and run normal validation on a new commit. The `recover.yml` workflow never signs in to Salesforce, pushes changes or clears the original failure.
 
 ### Commit a repair to the open pull request
 
-Use `heal.yml@v0.8.1` in place of the read-only recovery caller above when you want Nimba to push a correction. The PR head branch must be unprotected and cannot start with `release/`, `beta/` or `refs/`. The pull request may change only existing Apex classes under `force-app/main/default/classes`. Nimba can edit only implementation classes cited in the deployment failure.
+Use `heal.yml@v0.9.0` instead of `recover.yml` to commit corrections through a private GitHub App. The diagnosis job has read access. A separate job checks the proposed patch and uses the app to commit against the verified PR head. The PR head branch must be unprotected and cannot start with `release/`, `beta/`, `refs/`, `nimba-repair/` or `nimba/repair/`. The pull request may change only existing Apex classes under `force-app/main/default/classes`. Nimba can edit only implementation classes cited in the deployment failure.
 
-On the default branch, add this to `nimba.yml`. Use Nimba CLI `0.1.0-beta.7` with Flowkit `0.26.4` or later.
+On the default branch, add this to `nimba.yml`. Use Nimba CLI `0.1.0-beta.7` or later with Flowkit `0.26.4` or later.
 
 ```yaml
 recovery:
@@ -114,71 +114,85 @@ recovery:
   max_attempts: 3
 ```
 
-In `.github/workflows/nimba-feature.yml`, use `feature.yml@v0.8.1` and keep the `pull_request` trigger. Add the following under `on`. Recovery uses the repository’s GitHub token to start this workflow on the repaired branch. If `nimba-validation` restricts deployment branches, allow the PR head branches you trust for repair dispatches. The `refs/pull/*/merge` rule covers only pull request events.
+#### Configure the GitHub App
+
+1. Register a private GitHub App under your organization. Disable webhooks, grant **Contents: Read and write** and leave other permissions at their defaults. Install the app only on the repository that needs repairs.
+2. Under **Credentials → Workload federation**, [create a GitHub Actions policy](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/creating-a-workload-federation-policy-for-a-github-app). Select the calling repository, `.github/workflows/nimba-recover.yml`, its default branch and only the `workflow_run` event. The commit job uses OIDC. No app private key or client secret is needed.
+3. Set two Actions repository variables. Copy the app’s **Client ID** into `NIMBA_APP_CLIENT_ID`. Set `NIMBA_REPAIR_BOT` to the app slug followed by `[bot]`, for example `nimba-ci[bot]`.
+
+Protect changes to the recovery workflow. Any matching run can request all permissions granted to the app installation.
+
+#### Configure the callers
+
+Save both workflows on the default branch and update open PR branches to include them. These examples assume `main` and repository secrets. If you use validation environment secrets, omit the feature job’s `secrets` block. Recovery still needs the repository or organization secret `NIMBA_RUNTIME_TOKEN`.
+
+In `.github/workflows/nimba-feature.yml`, allow the configured app to trigger validation on `synchronize`. This example skips package builds for drafts and branches under `ci/`.
 
 ```yaml
+name: Check Salesforce source
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
     inputs:
-      repair-head:
-        type: string
-        default: ''
       test-package:
+        description: Also build and test an unlocked feature package
         type: boolean
         default: true
-```
 
-Allow dispatches in the feature job condition. Set `writer-prs: true` and `capture-failure: true`. For dispatches, pass `inputs.test-package` to `test-package`. Keep your existing package choice for pull requests. The runner checks the signed bot commit, open PR and merge parents before using Salesforce credentials. Update the PR branch from the default branch before relying on automatic repairs.
-
-Add this job alongside the `feature` job in `nimba-feature.yml`. It posts **Nimba / Feature validation** on the PR commit with a link to the feature run. GitHub can omit dispatched runs from the PR checks list. If the repaired source fails, this job requests another attempt within the project budget.
-
-```yaml
-  result:
-    needs: feature
-    if: >-
-      always() && !cancelled() && needs.feature.result != 'skipped' &&
-      (github.event_name == 'pull_request' || inputs.repair-head != '')
-    permissions:
-      actions: write
-      statuses: write
-      contents: read
-    uses: Nimba-Solutions/nimba-actions/.github/workflows/feature-result.yml@v0.8.1
-    with:
-      result: ${{ needs.feature.result }}
-```
-
-In `.github/workflows/nimba-recover.yml`, keep the `workflow_run` trigger for the initial failure and add the following under `on` for retries.
-
-```yaml
-  workflow_dispatch:
-    inputs:
-      failed-run:
-        description: Failed feature run on a bot repair
-        type: string
-        required: true
-```
-
-Replace the permissions and jobs with the following.
-
-```yaml
 permissions:
-  actions: write
-  contents: write
+  contents: read
+  pull-requests: read
+
+jobs:
+  feature:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+       (github.event.sender.type == 'User' ||
+        (github.event.action == 'synchronize' && github.event.sender.type == 'Bot' &&
+         github.event.sender.login == vars.NIMBA_REPAIR_BOT)))
+    name: Feature validation
+    uses: Nimba-Solutions/nimba-actions/.github/workflows/feature.yml@v0.9.0
+    secrets:
+      NIMBA_RUNTIME_TOKEN: ${{ secrets.NIMBA_RUNTIME_TOKEN }}
+      VALIDATION_AUTH_URL: ${{ secrets.DEV_HUB_AUTH_URL }}
+    with:
+      writer-prs: true
+      capture-failure: ${{ github.event_name == 'pull_request' }}
+      test-package: ${{ (github.event_name == 'pull_request' && !github.event.pull_request.draft && !startsWith(github.head_ref, 'ci/')) || (github.event_name == 'workflow_dispatch' && inputs.test-package) }}
+```
+
+In `.github/workflows/nimba-recover.yml`, match `workflows` to the feature caller’s name.
+
+```yaml
+name: Repair failed Apex validation
+on:
+  workflow_run:
+    workflows: [Check Salesforce source]
+    types: [completed]
+permissions:
+  actions: read
+  contents: read
+  id-token: write
   pull-requests: read
 jobs:
   repair:
     if: >-
-      (github.event_name == 'workflow_dispatch' && github.actor == 'github-actions[bot]') ||
-      (github.event.workflow_run.event == 'pull_request' &&
-       github.event.workflow_run.conclusion == 'failure' &&
-       github.event.workflow_run.head_repository.id == github.event.repository.id)
-    uses: Nimba-Solutions/nimba-actions/.github/workflows/heal.yml@v0.8.1
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.head_repository.id == github.event.repository.id
+    uses: Nimba-Solutions/nimba-actions/.github/workflows/heal.yml@v0.9.0
     secrets:
       NIMBA_RUNTIME_TOKEN: ${{ secrets.NIMBA_RUNTIME_TOKEN }}
 ```
 
+If you used the previous repair workflows, remove the `feature-result.yml` job and the `repair-head` and `failed-run` dispatch inputs. Switch any required commit status named **Nimba / Feature validation** to the native PR checks. After verifying a repair, remove any environment rule that allowed feature branches solely for dispatches. Keep `refs/pull/*/merge`.
+
 When Salesforce identifies a missing variable and its line, Nimba commits only a single unambiguous identifier correction on that line. The suggested name must already appear in the file.
 
-A successful recovery run means the bot committed a correction and requested feature validation. Check the **feature workflow** on the latest PR commit for the result. GitHub may pause the separate pull request event from the bot. The dispatched feature run checks the merge revision and repeats the original package choice. Jobs restricted to `pull_request` events need to allow this dispatch to run on repairs. Another failed feature run can trigger recovery again.
+A successful repair means the app committed a correction. Check the **feature workflow** on the latest PR commit for the validation result. GitHub runs the same PR checks after each repair.
 
 Set `max_attempts` to a positive integer on the default branch. The default is three. Each eligible deployment failure can start a separate GitHub run until the project reaches its budget. Each attempt consumes runner time and a fresh scratch org. GitHub and Salesforce quotas still apply. A stale revision, missing patch or failed cleanup stops the run. Review every commit, including failed attempts. Nimba never approves or merges the PR. Require an approving review on the default branch and dismiss stale approvals when new commits arrive.
 
