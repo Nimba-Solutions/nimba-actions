@@ -84,25 +84,32 @@ class Guards(unittest.TestCase):
         new = "d" * 40
         self.pr["head"]["sha"] = new
         self.api["git/commits/" + tested]["parents"][1]["sha"] = new
-        self.api["git/commits/" + new] = dict(message="Repair\n\nNimba-Recovery: 123/1", parents=[dict(sha=head)])
         self.run_data["pull_requests"] = []
-        feedback = dict(run=dict(id="123", attempt=1), revision=dict(base=base, head=new, tested=tested))
-        self.env.update(NIMBA_REPAIR_FEEDBACK=json.dumps(feedback), NIMBA_REPAIR_ROUND="2", GITHUB_RUN_ID="123")
-        check = lambda: source.check_run(self.api.__getitem__, self.env)
-        self.assertEqual(check()["revision"], feedback["revision"])
-        previous = self.api["git/commits/" + new]
-        for count in (2, 3):
-            previous["message"] = f"Repair\n\nnimba-recovery: 123 (attempt 1/{count})\n"
-            self.assertEqual(check()["revision"], feedback["revision"])
-        for invalid in ("1/1", "2/3", "1/4"):
-            with patch.dict(previous, message=f"nimba-recovery: 123 (attempt {invalid})"), self.assertRaises(ValueError):
-                check()
-        with patch.dict(self.env, GITHUB_RUN_ID="124"), self.assertRaises(ValueError):
-            check()
-        with patch.dict(self.api["git/commits/" + new], message="different"), self.assertRaises(ValueError):
-            check()
-        with patch.dict(self.pr["head"], sha=head), self.assertRaises(ValueError):
-            check()
+        feedback = dict(report, run=dict(identity["run"], id="123", attempt=1),
+                        revision=dict(base=base, head=new, tested=tested))
+        event = dict(repository=repo, inputs=dict(previous="123", pr="10"))
+        Path(self.env["GITHUB_EVENT_PATH"]).write_text(json.dumps(event))
+        self.env.update(GITHUB_EVENT_NAME="workflow_dispatch", MODE="repair", NIMBA_COMMIT_REPAIR="true",
+                        GITHUB_ACTOR="github-actions[bot]", GITHUB_TRIGGERING_ACTOR="github-actions[bot]")
+        path = "Nimba-Solutions/nimba-actions/.github/workflows/heal.yml@v0.7.0"
+        prior = self.api["actions/runs/123"] = dict(id=123, repository=repo, run_attempt=1, head_sha=base,
+            head_branch="main", path=".github/workflows/nimba-recover.yml", event="workflow_dispatch",
+            conclusion="success", referenced_workflows=[dict(path=path)])
+        signed = dict(verification=dict(verified=True))
+        self.api["commits/" + new] = dict(author=dict(login="github-actions[bot]"), commit=signed)
+        with patch.object(source, "artifact_json", return_value=dict(report=feedback, source="42/2/10")):
+            check = lambda: source.check_run(self.api.__getitem__, self.env)
+            for index, limit in [(1, 2), (3, 4), (999999, 1000000)]:
+                signed["message"] = f"Repair\n\nnimba-recovery: 123 (attempt {index}/{limit})\n"
+                self.assertEqual(check()["revision"], feedback["revision"])
+                self.assertEqual(source.recovery_source(self.api.__getitem__, self.env)[2], index + 1)
+            for obj, key, value in [(prior, "run_attempt", 2), (prior, "head_sha", head),
+                                    (self.env, "GITHUB_ACTOR", "alice"), (self.pr["head"], "sha", head),
+                                    (signed["verification"], "verified", False),
+                                    (signed, "message", "nimba-recovery: 123 (attempt 4/4)"),
+                                    (signed, "message", "nimba-recovery: 124 (attempt 1/4)")]:
+                with patch.dict(obj, {key: value}), self.assertRaises(ValueError):
+                    check()
 
     def test_repeats_only_the_package_checks_requested_for_this_source_run(self):
         build = dict(name="Check / Build feature package", head_sha=head, conclusion="failure")
@@ -165,11 +172,10 @@ class Guards(unittest.TestCase):
         self.assertEqual(jobs["package"]["with"]["repair-sha"], "${{ needs.propose.outputs.tested }}")
         self.assertIn("needs.package.result == 'success'", str(jobs["report"]))
         stages = yaml.safe_load((root / ".github/workflows/heal.yml").read_text())["jobs"]
-        self.assertEqual(len(stages), 3)
-        for n in (2, 3):
-            stage = stages[f"attempt{n}"]
-            self.assertEqual(stage["needs"], f"attempt{n-1}")
-            self.assertIn("outputs.feedback != ''", stage["if"])
+        self.assertEqual(list(stages), ["attempt"])
+        self.assertEqual(jobs["report"]["permissions"]["actions"], "write")
+        self.assertIn("outputs.feedback == 'ready'", jobs["report"]["steps"][-1]["if"])
+        self.assertIn("gh workflow run nimba-recover.yml", jobs["report"]["steps"][-1]["run"])
 
     def test_archive(self):
         for invalid in [archive(b"{}", "../failure.json"), archive(b"{}", "failure.json", "second"),
@@ -212,7 +218,7 @@ class Guards(unittest.TestCase):
 
     def test_cli_and_stale_publication(self):
         (self.dir / "failure.json").write_text(json.dumps(report))
-        env = dict(RECOVERY_DIR=str(self.dir), NIMBA_CLI=str(self.dir / "cli"), NIMBA_AI_MODE="repair",
+        env = dict(self.env, RECOVERY_DIR=str(self.dir), NIMBA_CLI=str(self.dir / "cli"), NIMBA_AI_MODE="repair",
                    NIMBA_AI_PROVIDER="openai", NIMBA_AI_KEY="private-key", NIMBA_AI_MODEL="example",
                    GH_TOKEN="token", PATH="path", MODE="repair", GITHUB_STEP_SUMMARY=str(self.dir / "rendered"),
                    GITHUB_OUTPUT=str(self.dir / "out"))
@@ -238,7 +244,7 @@ class Guards(unittest.TestCase):
             self.assertIn("output.patch", (self.dir / "out").read_text())
 
     def test_analysis_no_source_or_secret_output(self):
-        env = dict(RUNNER_TEMP=str(self.dir), MODE="analyze", NIMBA_CLI=str(self.dir / "cli"),
+        env = dict(self.env, RUNNER_TEMP=str(self.dir), MODE="analyze", NIMBA_CLI=str(self.dir / "cli"),
                    NIMBA_AI_MODE="analyze", NIMBA_AI_PROVIDER="anthropic", NIMBA_AI_MODEL="model",
                    NIMBA_AI_KEY="private-key", PATH="path")
         with patch.dict(os.environ, env, clear=True), patch.object(recovery, "check_run", return_value=identity), \
@@ -267,7 +273,7 @@ class Guards(unittest.TestCase):
         self.assertIn("generated 12 tokens", output.getvalue())
         self.assertNotIn("private", output.getvalue())
         self.assertNotIn("22 tokens", output.getvalue())
-        env = dict(RECOVERY_DIR=str(self.dir), NIMBA_CLI=str(self.dir / "cli"), NIMBA_AI_MODE="repair",
+        env = dict(self.env, RECOVERY_DIR=str(self.dir), NIMBA_CLI=str(self.dir / "cli"), NIMBA_AI_MODE="repair",
                    NIMBA_AI_PROVIDER="openai", NIMBA_AI_KEY="private-key", PATH="path")
         with patch.dict(os.environ, env, clear=True), patch.object(recovery.subprocess, "run") as run:
             run.side_effect = recovery.subprocess.TimeoutExpired("private", 480)

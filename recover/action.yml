@@ -25,6 +25,15 @@ inputs:
     description: Choose analyze or repair.
     default: analyze
 outputs:
+  pr:
+    description: Verified pull request number.
+    value: ${{ steps.publish.outputs.pr }}
+  source:
+    description: Source run ID, GitHub run attempt and PR number.
+    value: ${{ steps.publish.outputs.source }}
+  round:
+    description: Current repair attempt.
+    value: ${{ steps.publish.outputs.round }}
   package:
     description: The original PR ran a feature package build.
     value: ${{ steps.publish.outputs.package }}

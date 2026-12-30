@@ -94,7 +94,7 @@ jobs:
       dependencies: ${{ steps.build.outputs.dependencies }}
     steps:
       - name: Prepare Nimba and sign in to the Dev Hub
-        uses: Nimba-Solutions/nimba-actions/prepare@v0.6.0
+        uses: Nimba-Solutions/nimba-actions/prepare@v0.7.0
         with:
           operation: feature-build
           repair-sha: ${{ inputs.repair-sha }}
@@ -127,7 +127,7 @@ jobs:
       deployment: false
     steps:
       - name: Prepare Nimba and sign in to the Dev Hub
-        uses: Nimba-Solutions/nimba-actions/prepare@v0.6.0
+        uses: Nimba-Solutions/nimba-actions/prepare@v0.7.0
         with:
           operation: test
           repair-sha: ${{ inputs.repair-sha }}
