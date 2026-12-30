@@ -59,16 +59,16 @@ for workflow in ("feature", "beta", "install", "promote"):
         for step in job.get("steps", []):
             assert step["name"], (workflow, key)
             check_action(step)
-assert refs == {"v0.3.0", "v0.9.0"}, refs
+assert refs == {"v0.3.0", "v0.10.0"}, refs
 for key in ("source", "build", "install"):
     setup = steps("feature", key)[0]
-    assert setup["uses"] == prefix + "prepare@v0.9.0"
+    assert setup["uses"] == prefix + "prepare@v0.10.0"
     assert "repair-sha" not in setup["with"]
 
 
 def check_job(workflow, key, operation, flow, org, environment):
     job = jobs(workflow)[key]
-    assert job["environment"] == {"name": environment, "deployment": False}
+    assert job["environment"] == {"name": environment}
     items = job["steps"]
     setup, = [s for s in items if s.get("uses", "").startswith(prefix + "prepare@")]
     action, = [s for s in items if s.get("uses", "").startswith(prefix + "run@")]
@@ -107,16 +107,16 @@ def check_job(workflow, key, operation, flow, org, environment):
     auth = setup["with"]["auth-url"]
     assert "DEV_HUB_AUTH_URL" in auth
     assert ("BETA_AUTH_URL" in auth) == (operation == "beta")
-    assert ("VALIDATION_AUTH_URL" in auth) == (environment == "nimba-validation")
+    assert ("VALIDATION_AUTH_URL" in auth) == (environment == "Nimba CI (Validation)")
 
 
-check_job("beta", "build", "beta", "ci_build_unlocked", "devhub", "nimba-beta")
-check_job("feature", "build", "feature-build", "ci_build_unlocked_feature", "devhub", "nimba-validation")
-check_job("feature", "source", "source", "ci_validate_source", "feature", "nimba-validation")
+check_job("beta", "build", "beta", "ci_build_unlocked", "devhub", "Nimba CI (Beta)")
+check_job("feature", "build", "feature-build", "ci_build_unlocked_feature", "devhub", "Nimba CI (Validation)")
+check_job("feature", "source", "source", "ci_validate_source", "feature", "Nimba CI (Validation)")
 for workflow in ("feature", "beta", "install"):
-    check_job(workflow, "install", "test", "ci_test_package", "release", "nimba-validation")
+    check_job(workflow, "install", "test", "ci_test_package", "release", "Nimba CI (Validation)")
     assert jobs(workflow)["install"]["needs"] == ("verify" if workflow == "install" else "build")
-check_job("promote", "promote", "promote", "ci_promote_unlocked", "devhub", "nimba-promotion")
+check_job("promote", "promote", "promote", "ci_promote_unlocked", "devhub", "Nimba CI (Promotion)")
 assert jobs("beta")["record"]["needs"] == ["build", "install"]
 assert jobs("promote")["promote"]["needs"] == "test"
 assert jobs("feature")["build"]["if"] == "inputs.test-package"
