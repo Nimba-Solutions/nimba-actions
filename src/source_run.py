@@ -96,7 +96,7 @@ def recovery_source(get=request, env=os.environ):
     require(run["path"] == ".github/workflows/nimba-recover.yml" and run["run_attempt"] == 1)
     require(run["event"] == "workflow_run" and run["conclusion"] == "success")
     require(run["head_sha"] == env["GITHUB_SHA"] and run["head_branch"] == event["repository"]["default_branch"])
-    require(any(w["path"] == "Nimba-Solutions/nimba-actions/.github/workflows/heal.yml@v0.10.0"
+    require(any(w["path"] == "Nimba-Solutions/nimba-actions/.github/workflows/heal.yml@v0.11.0"
                 for w in run["referenced_workflows"]))
     return source, index + 1
 
@@ -120,7 +120,7 @@ def check_run(get=request, env=os.environ, context=None):
     workflow = get("actions/workflows/nimba-feature.yml")
     require(workflow["id"] == run["workflow_id"] and workflow["path"] == CALLER and workflow["state"] == "active")
     feature, = [item for item in run["referenced_workflows"] if item["path"].startswith(FEATURE)]
-    require(feature["path"] in [FEATURE + tag for tag in ("v0.2.0", "v0.3.0", "v0.4.0", "v0.4.1", "v0.4.2", "v0.5.0", "v0.6.0", "v0.7.0", "v0.7.1", "v0.8.0", "v0.8.1", "v0.9.0", "v0.10.0")])
+    require(feature["path"] in [FEATURE + tag for tag in ("v0.2.0", "v0.3.0", "v0.4.0", "v0.4.1", "v0.4.2", "v0.5.0", "v0.6.0", "v0.7.0", "v0.7.1", "v0.8.0", "v0.8.1", "v0.9.0", "v0.10.0", "v0.11.0")])
     original, = source["pull_requests"]
     linked, = run["pull_requests"]
     if index > 1:

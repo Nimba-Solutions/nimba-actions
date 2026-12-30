@@ -10,13 +10,13 @@ Set the repository variables `NIMBA_VERSION` (without the leading `v`) and `NIMB
 
 Create these GitHub environments in the **calling repository**. Restrict beta and promotion deployments to the default branch. Choose who can approve each environment under **Settings → Environments**.
 
-Before upgrading to `v0.10.0`, copy the secrets, variables, branch restrictions and reviewers from `nimba-validation`, `nimba-beta` and `nimba-promotion` to their corresponding environments below. GitHub creates a deployment record for each job that uses one of these environments.
+Before upgrading to `v0.11.0`, copy the branch rules, reviewers, secrets and variables for each stage to its new environment. Beta builds and scratch installations of betas now share **Beta Validation**. GitHub records each deployment. A customer installation requires a separate step.
 
 | Environment | Purpose | Variables |
 |---|---|---|
-| `Nimba CI (Validation)` | Test source and install packages in temporary scratch orgs. Optionally build a separate feature package. | `NIMBA_HUB_ID` for package builds |
-| `Nimba CI (Beta)` | Build a validated unlocked beta. | `NIMBA_HUB_ID` |
-| `Nimba CI (Promotion)` | Promote one tested version. | `NIMBA_HUB_ID` and the expected `NIMBA_PACKAGE_ID` |
+| `Feature Validation` | Test source and optionally build and test a feature package. | `NIMBA_HUB_ID` for package builds |
+| `Beta Validation` | Build and test betas. Repeat the scratch installation and tests before promotion. | `NIMBA_HUB_ID` |
+| `Promotion Validation` | Promote one tested version. | `NIMBA_HUB_ID` and the expected `NIMBA_PACKAGE_ID` |
 
 Set these **environment secrets** in each environment.
 
@@ -41,7 +41,7 @@ permissions:
 jobs:
   beta:
     name: Release beta
-    uses: Nimba-Solutions/nimba-actions/.github/workflows/beta.yml@v0.10.0
+    uses: Nimba-Solutions/nimba-actions/.github/workflows/beta.yml@v0.11.0
 ```
 
 Run each workflow manually on the default branch. Give each caller `contents: read` and `pull-requests: read`, plus `actions: read` for install and promotion.
@@ -59,7 +59,7 @@ If you previously called the internal `run.yml` workflow directly, switch to the
 
 ### Save source validation failures
 
-Use Nimba Actions `v0.10.0` with Nimba CLI `0.1.0-beta.5` or later. Set `capture-failure: true` under `with` in the job that calls `feature.yml`. After a failure, download `nimba-failure-<run ID>-<attempt>-source` from the run summary within seven days. The artifact contains `failure.json`. Successful runs and callers that leave the option off produce no failure artifact.
+Use Nimba Actions `v0.11.0` with Nimba CLI `0.1.0-beta.5` or later. Set `capture-failure: true` under `with` in the job that calls `feature.yml`. After a failure, download `nimba-failure-<run ID>-<attempt>-source` from the run summary within seven days. The artifact contains `failure.json`. Successful runs and callers that leave the option off produce no failure artifact.
 
 The report records setup, validation and cleanup failures separately. It can include component names, tracked file paths and Apex test names. It omits raw logs and assertion messages. An `incomplete` outcome means the action could not collect a complete set of diagnostics, for example when the CLI predates structured failure reporting. Treat the report as untrusted input. Capturing it makes no model requests and leaves the job failed.
 
@@ -67,13 +67,13 @@ The report records setup, validation and cleanup failures separately. It can inc
 
 For automatic feature checks, trigger the caller on `pull_request` against the default branch. Set `test-package: true` to include the feature build and scratch installation. Set `writer-prs: true` only if you trust repository writers to run project code with the validation credentials. For same-repository PRs, Nimba checks the author’s write access and requires either a writer or a signed repair from the configured GitHub App. Allow `refs/pull/*/merge` in the validation environment if you restrict deployment branches.
 
-Only enable `NIMBA_REVIEWED_PRS=enabled` after configuring required reviewers for `Nimba CI (Validation)`. A project can execute its own code with the credentials of the job. Review all changes to workflows, project tasks and configuration. Forks are excluded. For same-repository pull requests, rerun the check after a different repository reviewer approves the current head commit.
+Only enable `NIMBA_REVIEWED_PRS=enabled` after configuring required reviewers for `Feature Validation`. A project can execute its own code with the credentials of the job. Review all changes to workflows, project tasks and configuration. Forks are excluded. For same-repository pull requests, rerun the check after a different repository reviewer approves the current head commit.
 
 ## Diagnose failed source checks
 
 Recovery is optional. The recovery job runs Qwen3 4B on the GitHub runner by default. You need no model API key. Set `NIMBA_VERSION` and `NIMBA_SHA256` to Nimba CLI `0.1.0-beta.6` or later and its matching digest.
 
-On the default branch, save the feature caller as `.github/workflows/nimba-feature.yml`. Give it the workflow name `Check Salesforce source`, trigger it on `pull_request`, and set `capture-failure: true` on the job that calls `feature.yml`. Use `feature.yml@v0.10.0`. Keep the validation approval policy described above.
+On the default branch, save the feature caller as `.github/workflows/nimba-feature.yml`. Give it the workflow name `Check Salesforce source`, trigger it on `pull_request`, and set `capture-failure: true` on the job that calls `feature.yml`. Use `feature.yml@v0.11.0`. Keep the validation approval policy described above.
 
 Set `NIMBA_RUNTIME_TOKEN` as a repository or organization secret for private CLI downloads. The recovery job has no access to the validation environment’s secrets. Review the default branch’s `nimba.yml` for custom recovery instructions. Save this second caller as `.github/workflows/nimba-recover.yml` on the default branch.
 
@@ -90,7 +90,7 @@ permissions:
 jobs:
   diagnose:
     if: github.event.workflow_run.conclusion == 'failure'
-    uses: Nimba-Solutions/nimba-actions/.github/workflows/recover.yml@v0.10.0
+    uses: Nimba-Solutions/nimba-actions/.github/workflows/recover.yml@v0.11.0
     secrets:
       NIMBA_RUNTIME_TOKEN: ${{ secrets.NIMBA_RUNTIME_TOKEN }}
 ```
@@ -105,7 +105,7 @@ Set `mode: repair` only if you also authorize sending the full contents of up to
 
 ### Commit a repair to the open pull request
 
-Use `heal.yml@v0.10.0` instead of `recover.yml` to commit corrections through a private GitHub App. The diagnosis job has read access. A separate job checks the proposed patch and uses the app to commit against the verified PR head. The PR head branch must be unprotected and cannot start with `release/`, `beta/`, `refs/`, `nimba-repair/` or `nimba/repair/`. The pull request may change only existing Apex classes under `force-app/main/default/classes`. Nimba can edit only implementation classes cited in the deployment failure.
+Use `heal.yml@v0.11.0` instead of `recover.yml` to commit corrections through a private GitHub App. The diagnosis job has read access. A separate job checks the proposed patch and uses the app to commit against the verified PR head. The PR head branch must be unprotected and cannot start with `release/`, `beta/`, `refs/`, `nimba-repair/` or `nimba/repair/`. The pull request may change only existing Apex classes under `force-app/main/default/classes`. Nimba can edit only implementation classes cited in the deployment failure.
 
 On the default branch, add this to `nimba.yml`. Use Nimba CLI `0.1.0-beta.7` or later with Flowkit `0.26.4` or later.
 
@@ -156,7 +156,7 @@ jobs:
         (github.event.action == 'synchronize' && github.event.sender.type == 'Bot' &&
          github.event.sender.login == vars.NIMBA_REPAIR_BOT)))
     name: Feature validation
-    uses: Nimba-Solutions/nimba-actions/.github/workflows/feature.yml@v0.10.0
+    uses: Nimba-Solutions/nimba-actions/.github/workflows/feature.yml@v0.11.0
     secrets:
       NIMBA_RUNTIME_TOKEN: ${{ secrets.NIMBA_RUNTIME_TOKEN }}
       VALIDATION_AUTH_URL: ${{ secrets.DEV_HUB_AUTH_URL }}
@@ -185,7 +185,7 @@ jobs:
       github.event.workflow_run.event == 'pull_request' &&
       github.event.workflow_run.conclusion == 'failure' &&
       github.event.workflow_run.head_repository.id == github.event.repository.id
-    uses: Nimba-Solutions/nimba-actions/.github/workflows/heal.yml@v0.10.0
+    uses: Nimba-Solutions/nimba-actions/.github/workflows/heal.yml@v0.11.0
     secrets:
       NIMBA_RUNTIME_TOKEN: ${{ secrets.NIMBA_RUNTIME_TOKEN }}
 ```
@@ -211,7 +211,7 @@ Trigger the beta caller on pushes to the default branch. To publish installation
     permissions:
       contents: write
     steps:
-      - uses: Nimba-Solutions/nimba-actions/publish@v0.10.0
+      - uses: Nimba-Solutions/nimba-actions/publish@v0.11.0
         with:
           channel: beta
           version-id: ${{ needs.beta.outputs.version-id }}
