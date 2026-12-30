@@ -46,7 +46,7 @@ class Guards(unittest.TestCase):
         self.run_data = dict(id=42, workflow_id=7, path=source.CALLER, run_attempt=2, head_sha=head, head_branch="dev",
                              event="pull_request", status="completed", conclusion="failure", actor=actor,
                              triggering_actor=actor, repository=repo, head_repository=repo,
-                             referenced_workflows=[dict(path=source.FEATURE + "v0.2.0")],
+                             referenced_workflows=[dict(path=source.FEATURE + "v0.7.1")],
                              pull_requests=[dict(number=10, base=dict(sha=base), head=dict(sha=head))])
         event = self.dir / "event"
         event.write_text(json.dumps(dict(action="completed", repository=repo, workflow_run=self.run_data)))
@@ -91,7 +91,7 @@ class Guards(unittest.TestCase):
         Path(self.env["GITHUB_EVENT_PATH"]).write_text(json.dumps(event))
         self.env.update(GITHUB_EVENT_NAME="workflow_dispatch", MODE="repair", NIMBA_COMMIT_REPAIR="true",
                         GITHUB_ACTOR="github-actions[bot]", GITHUB_TRIGGERING_ACTOR="github-actions[bot]")
-        path = "Nimba-Solutions/nimba-actions/.github/workflows/heal.yml@v0.7.0"
+        path = "Nimba-Solutions/nimba-actions/.github/workflows/heal.yml@v0.7.1"
         prior = self.api["actions/runs/123"] = dict(id=123, repository=repo, run_attempt=1, head_sha=base,
             head_branch="main", path=".github/workflows/nimba-recover.yml", event="workflow_dispatch",
             conclusion="success", referenced_workflows=[dict(path=path)])
@@ -133,6 +133,21 @@ class Guards(unittest.TestCase):
                                 (signed["verification"], "verified", False), (self.pr["base"], "sha", head)]:
             with patch.dict(obj, {key: value}), self.assertRaises(ValueError):
                 verify()
+
+    def test_missing_variable_cannot_duplicate_a_method_or_change_another_line(self):
+        facts = [dict(missingSymbol="profleName", location=dict(line=2))]
+        start = b"Boolean check(String profileName) {\r\n"
+        broken = b"  if (String.isBlank(profleName)) {\r\n"
+        end = b"    return false;\r\n  }\r\n}\r\n"
+        fixed = broken.replace(b"profleName", b"profileName")
+        original, expected = start + broken + end, start + fixed + end
+        for suggestion in (fixed, expected, fixed.strip() + b"\n"):
+            self.assertEqual(commit.identifier_change(original, start + suggestion + end, facts), expected)
+        for invalid in (start + b"  return true;\n" + end, expected + end + b"// extra", original,
+                        expected.replace(b"isBlank", b"isNotBlank"), expected.replace(b"(profileName)", b"(other)")):
+            with self.assertRaises(ValueError):
+                commit.identifier_change(original, invalid, facts)
+        self.assertEqual(commit.identifier_change(original, expected, []), expected)
 
     def test_only_apex_diffs_and_existing_regular_files(self):
         def check(path, mode="100644"):
