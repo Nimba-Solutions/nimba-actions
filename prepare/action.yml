@@ -1,6 +1,9 @@
 name: Prepare a Salesforce job
 description: Check the event and target, install the tools, sign in to the Dev Hub and check out the project.
 inputs:
+  repair-sha:
+    description: Merge revision for a verified repair on a pull request.
+    default: ''
   operation:
     description: Use source, feature-build, beta, test or promote.
     required: true
@@ -38,6 +41,7 @@ runs:
       shell: bash
       env:
         OP: ${{ inputs.operation }}
+        REPAIR_SHA: ${{ inputs.repair-sha }}
         TRUSTED: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
         REVIEWED_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && inputs.reviewed-prs == 'enabled' }}
         WRITER_PR: ${{ inputs.writer-prs == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.base.ref == github.event.repository.default_branch && github.actor != 'dependabot[bot]' }}
@@ -51,6 +55,12 @@ runs:
         DEPS: ${{ inputs.dependencies }}
       run: |
         set -eu
+        if [[ -n "${REPAIR_SHA:-}" ]]; then
+          [[ "$OP" == feature-build || "$OP" == test ]] || exit 1
+          [[ "$GITHUB_EVENT_NAME" == workflow_run ]] || exit 1
+          /usr/bin/python3 -B "$GITHUB_ACTION_PATH/../src/commit.py"
+          TRUSTED=true
+        fi
         if [[ "$TRUSTED" != true ]]; then
           [[ "$OP" == source || "$OP" == feature-build || "$OP" == test ]] || exit 1
           if [[ "${WRITER_PR:-false}" == true ]]; then
@@ -98,6 +108,6 @@ runs:
     - name: Check out the selected commit
       uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       with:
-        ref: ${{ github.sha }}
+        ref: ${{ inputs.repair-sha || github.sha }}
         fetch-depth: 0
         persist-credentials: false

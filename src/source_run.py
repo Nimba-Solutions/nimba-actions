@@ -89,7 +89,7 @@ def check_run(get=request, env=os.environ):
     workflow = get("actions/workflows/nimba-feature.yml")
     require(workflow["id"] == run["workflow_id"] and workflow["path"] == CALLER and workflow["state"] == "active")
     feature, = [item for item in run["referenced_workflows"] if item["path"].startswith(FEATURE)]
-    require(feature["path"] in [FEATURE + tag for tag in ("v0.2.0", "v0.3.0", "v0.4.0", "v0.4.1", "v0.4.2", "v0.5.0")])
+    require(feature["path"] in [FEATURE + tag for tag in ("v0.2.0", "v0.3.0", "v0.4.0", "v0.4.1", "v0.4.2", "v0.5.0", "v0.6.0")])
     original, = source["pull_requests"]
     # GitHub can stop listing the old head on the source run after our commit.
     if env.get("NIMBA_REPAIR_FEEDBACK"):
@@ -111,9 +111,14 @@ def check_run(get=request, env=os.environ):
         require(prior["run"]["id"] == env["GITHUB_RUN_ID"] and prior["run"]["attempt"] == 1)
         require(env["NIMBA_REPAIR_ROUND"] in ("2", "3"))
         ancestor = head
-        for index in reversed(range(1, int(env["NIMBA_REPAIR_ROUND"]))):
+        current = int(env["NIMBA_REPAIR_ROUND"])
+        limits = set(range(current, 4))
+        for index in reversed(range(1, current)):
             commit = get("git/commits/" + ancestor)
-            require(commit["message"].endswith(repair_marker(env, index)))
+            trailer = commit["message"].rstrip("\n").split("\n")[-1]
+            if trailer != f"Nimba-Recovery: {number(int(env['GITHUB_RUN_ID']))}/{index}":
+                limits = {limit for limit in limits if trailer == repair_marker(env, index, limit)}
+                require(limits)
             parent, = commit["parents"]
             ancestor = sha(parent["sha"])
         require(ancestor == run["head_sha"])
@@ -133,8 +138,9 @@ def check_run(get=request, env=os.environ):
             "revision": dict(base=base, head=head, tested=tested)}
 
 
-def repair_marker(env, index):
-    return f"Nimba-Recovery: {number(int(env['GITHUB_RUN_ID']))}/{index}"
+def repair_marker(env, index, limit):
+    require(1 <= index <= limit <= 3)
+    return f"nimba-recovery: {number(int(env['GITHUB_RUN_ID']))} (attempt {index}/{limit})"
 
 
 def unpack(data):

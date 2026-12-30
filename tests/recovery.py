@@ -90,12 +90,42 @@ class Guards(unittest.TestCase):
         self.env.update(NIMBA_REPAIR_FEEDBACK=json.dumps(feedback), NIMBA_REPAIR_ROUND="2", GITHUB_RUN_ID="123")
         check = lambda: source.check_run(self.api.__getitem__, self.env)
         self.assertEqual(check()["revision"], feedback["revision"])
+        previous = self.api["git/commits/" + new]
+        for count in (2, 3):
+            previous["message"] = f"Repair\n\nnimba-recovery: 123 (attempt 1/{count})\n"
+            self.assertEqual(check()["revision"], feedback["revision"])
+        for invalid in ("1/1", "2/3", "1/4"):
+            with patch.dict(previous, message=f"nimba-recovery: 123 (attempt {invalid})"), self.assertRaises(ValueError):
+                check()
         with patch.dict(self.env, GITHUB_RUN_ID="124"), self.assertRaises(ValueError):
             check()
         with patch.dict(self.api["git/commits/" + new], message="different"), self.assertRaises(ValueError):
             check()
         with patch.dict(self.pr["head"], sha=head), self.assertRaises(ValueError):
             check()
+
+    def test_repeats_only_the_package_checks_requested_for_this_source_run(self):
+        build = dict(name="Check / Build feature package", head_sha=head, conclusion="failure")
+        jobs = dict(total_count=2, jobs=[self.job, build])
+        self.assertTrue(commit.package_requested(self.run_data, lambda _: jobs))
+        with patch.dict(build, conclusion="skipped"):
+            self.assertFalse(commit.package_requested(self.run_data, lambda _: jobs))
+        with patch.dict(build, head_sha=base), self.assertRaises(ValueError):
+            commit.package_requested(self.run_data, lambda _: jobs)
+
+    def test_package_validation_requires_current_signed_bot_commit_and_exact_merge(self):
+        self.env.update(REPAIR_SHA=tested, GITHUB_RUN_ID="123")
+        signed = dict(verification=dict(verified=True), message="Fix\n\nnimba-recovery: 123 (attempt 1/3)")
+        self.api["commits/" + head] = dict(author=dict(login="github-actions[bot]"), commit=signed)
+        for rev in [base, tested]:
+            self.api["git/trees/" + rev + "?recursive=1"] = dict(truncated=False, tree=[])
+        verify = lambda: commit.verify_package(self.env, self.api.__getitem__)
+        verify()
+        for obj, key, value in [(self.env, "REPAIR_SHA", base), (self.env, "GITHUB_RUN_ID", "111"),
+                                (self.env, "GITHUB_EVENT_NAME", "pull_request"), (self.pr, "state", "closed"),
+                                (signed["verification"], "verified", False), (self.pr["base"], "sha", head)]:
+            with patch.dict(obj, {key: value}), self.assertRaises(ValueError):
+                verify()
 
     def test_only_apex_diffs_and_existing_regular_files(self):
         def check(path, mode="100644"):
@@ -114,13 +144,15 @@ class Guards(unittest.TestCase):
                 patch.object(commit.urllib.request, "build_opener") as opener:
             opener.return_value.open.return_value.__enter__.return_value = io.StringIO(json.dumps(
                 {"data": {"createCommitOnBranch": {"commit": {"oid": tested}}}}))
-            self.assertEqual(commit.commit(self.pr, head, [], 1), tested)
+            self.assertEqual(commit.commit(self.pr, head, [], 1, 3), tested)
             payload = json.loads(opener.return_value.open.call_args.args[0].data)["variables"]["input"]
             self.assertEqual(payload["expectedHeadOid"], head)
+            self.assertEqual(payload["message"]["body"], "nimba-recovery: 123 (attempt 1/3)")
+            self.assertEqual(source.repair_marker(os.environ, 2, 2), "nimba-recovery: 123 (attempt 2/2)")
             self.assertEqual(payload["branch"]["branchName"], "dev")
             for change in [dict(ref="main"), dict(sha=base), dict(repo=dict(full_name="fork/app"))]:
                 with patch.dict(self.pr["head"], change), self.assertRaises(ValueError):
-                    commit.commit(self.pr, head, [], 1)
+                    commit.commit(self.pr, head, [], 1, 3)
             opener.return_value.open.assert_called_once()
 
     def test_isolated_validation_permissions_and_attempt_limit(self):
@@ -129,6 +161,9 @@ class Guards(unittest.TestCase):
         self.assertNotIn("DEV_HUB", str(jobs["propose"]))
         self.assertNotIn("checkout@", str(jobs["propose"]))
         self.assertNotIn("contents", jobs["report"]["permissions"])
+        self.assertEqual(jobs["package"]["uses"], "./.github/workflows/feature.yml")
+        self.assertEqual(jobs["package"]["with"]["repair-sha"], "${{ needs.propose.outputs.tested }}")
+        self.assertIn("needs.package.result == 'success'", str(jobs["report"]))
         stages = yaml.safe_load((root / ".github/workflows/heal.yml").read_text())["jobs"]
         self.assertEqual(len(stages), 3)
         for n in (2, 3):

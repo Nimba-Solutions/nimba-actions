@@ -71,7 +71,7 @@ Only enable `NIMBA_REVIEWED_PRS=enabled` after configuring required reviewers fo
 
 Recovery is optional. With Nimba Actions `v0.4.2`, the recovery job runs Qwen3 4B on the GitHub runner by default. You need no model API key. Set `NIMBA_VERSION` and `NIMBA_SHA256` to Nimba CLI `0.1.0-beta.6` or later and its matching digest.
 
-On the default branch, save the feature caller as `.github/workflows/nimba-feature.yml`. Give it the workflow name `Check Salesforce source`, trigger it on `pull_request`, and set `capture-failure: true` on the job that calls `feature.yml`. Choose one version of the feature workflow from `v0.2.0`, `v0.3.0`, `v0.4.0`, `v0.4.1`, `v0.4.2` or `v0.5.0`. Keep the validation approval policy described above.
+On the default branch, save the feature caller as `.github/workflows/nimba-feature.yml`. Give it the workflow name `Check Salesforce source`, trigger it on `pull_request`, and set `capture-failure: true` on the job that calls `feature.yml`. Choose one version of the feature workflow from `v0.2.0`, `v0.3.0`, `v0.4.0`, `v0.4.1`, `v0.4.2`, `v0.5.0` or `v0.6.0`. Keep the validation approval policy described above.
 
 Set `NIMBA_RUNTIME_TOKEN` as a repository or organization secret for private CLI downloads. The recovery job has no access to the validation environment’s secrets. Review the default branch’s `nimba.yml` for custom recovery instructions. Save this second caller as `.github/workflows/nimba-recover.yml` on the default branch.
 
@@ -88,7 +88,7 @@ permissions:
 jobs:
   diagnose:
     if: github.event.workflow_run.conclusion == 'failure'
-    uses: Nimba-Solutions/nimba-actions/.github/workflows/recover.yml@v0.5.0
+    uses: Nimba-Solutions/nimba-actions/.github/workflows/recover.yml@v0.6.0
     secrets:
       NIMBA_RUNTIME_TOKEN: ${{ secrets.NIMBA_RUNTIME_TOKEN }}
 ```
@@ -103,7 +103,7 @@ Set `mode: repair` only if you also authorize sending the full contents of up to
 
 ### Commit a repair to the open pull request
 
-Use `heal.yml@v0.5.0` in place of the read-only recovery caller above when you want Nimba to push a correction. The PR head branch must be unprotected and cannot start with `release/`, `beta/` or `refs/`. The pull request may change only existing Apex classes under `force-app/main/default/classes`. Nimba can edit only implementation classes cited in the deployment failure.
+Use `heal.yml@v0.6.0` in place of the read-only recovery caller above when you want Nimba to push a correction. The PR head branch must be unprotected and cannot start with `release/`, `beta/` or `refs/`. The pull request may change only existing Apex classes under `force-app/main/default/classes`. Nimba can edit only implementation classes cited in the deployment failure.
 
 On the default branch, add this to `nimba.yml`. Use Nimba CLI `0.1.0-beta.6` with Flowkit `0.26.3` or later.
 
@@ -125,15 +125,17 @@ permissions:
 jobs:
   repair:
     if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.actor.type == 'User'
-    uses: Nimba-Solutions/nimba-actions/.github/workflows/heal.yml@v0.5.0
+    uses: Nimba-Solutions/nimba-actions/.github/workflows/heal.yml@v0.6.0
     secrets:
       NIMBA_RUNTIME_TOKEN: ${{ secrets.NIMBA_RUNTIME_TOKEN }}
       DEV_HUB_AUTH_URL: ${{ secrets.DEV_HUB_AUTH_URL }}
 ```
 
-Nimba checks the branch head before committing. A separate job validates the resulting merge revision in a fresh scratch org and posts **Nimba / Salesforce repair validation** on the PR commit. It runs `ci_validate_source` even if GitHub pauses other checks after a bot push. Package builds and other required checks remain separate.
+Nimba checks the branch head before committing. A separate job validates the resulting merge revision in a fresh scratch org and posts **Nimba / Salesforce repair validation** on the PR commit. It runs `ci_validate_source` even if GitHub pauses other checks after a bot push. If the original PR ran a feature package build, Nimba builds and installs the repaired revision after source validation passes. The PR status includes the package test result. Other required checks remain separate.
 
 Another eligible deployment failure starts the next attempt. Choose one to three attempts. The default is two. A stale revision, missing patch or failed cleanup stops the run. Review every commit, including failed attempts. Nimba never approves or merges the PR. Require an approving review on the default branch and dismiss stale approvals when new commits arrive.
+
+The commit trailer `nimba-recovery: 52626901668 (attempt 1/3)` identifies the GitHub run and the first of up to three attempts.
 
 ## Automatic releases
 
