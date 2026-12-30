@@ -46,7 +46,7 @@ jobs:
           node-version: '24'
           package-manager-cache: false
       - name: Check the failed run and diagnose it
-        uses: Nimba-Solutions/nimba-actions/recover@v0.7.0
+        uses: Nimba-Solutions/nimba-actions/recover@v0.8.0
         with:
           runtime-token: ${{ secrets.NIMBA_RUNTIME_TOKEN }}
           version: ${{ vars.NIMBA_VERSION }}

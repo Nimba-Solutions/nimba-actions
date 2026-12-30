@@ -4,8 +4,6 @@ on:
     secrets:
       NIMBA_RUNTIME_TOKEN:
         required: true
-      DEV_HUB_AUTH_URL:
-        required: true
       NIMBA_AI_KEY:
         required: false
     inputs:
@@ -19,33 +17,75 @@ on:
         type: string
         default: ''
 
-permissions:
-  actions: write
-  contents: write
-  pull-requests: read
-  statuses: write
-
 concurrency:
-  group: nimba-repair-${{ github.event.workflow_run.head_sha || github.event.inputs.previous }}
+  group: nimba-repair-${{ github.event.workflow_run.head_sha }}
   cancel-in-progress: false
 
 jobs:
-  attempt:
-    name: Repair PR
+  propose:
     if: >-
-      (github.event_name == 'workflow_dispatch' && github.actor == 'github-actions[bot]' &&
-      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) ||
-      (github.event_name == 'workflow_run' && github.event.action == 'completed' &&
+      github.event_name == 'workflow_run' && github.event.action == 'completed' &&
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
-      github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'failure' &&
+      (github.event.workflow_run.event == 'pull_request' ||
+       (github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.actor.login == 'github-actions[bot]')) &&
       github.event.workflow_run.head_repository.id == github.event.repository.id &&
-      github.event.workflow_run.path == '.github/workflows/nimba-feature.yml')
-    uses: ./.github/workflows/repair-attempt.yml
-    with:
-      provider: ${{ inputs.provider }}
-      model: ${{ inputs.model }}
-      endpoint: ${{ inputs.endpoint }}
-    secrets:
-      NIMBA_RUNTIME_TOKEN: ${{ secrets.NIMBA_RUNTIME_TOKEN }}
-      DEV_HUB_AUTH_URL: ${{ secrets.DEV_HUB_AUTH_URL }}
-      NIMBA_AI_KEY: ${{ secrets.NIMBA_AI_KEY }}
+      github.event.workflow_run.path == '.github/workflows/nimba-feature.yml'
+    name: Diagnose and commit the Apex correction
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      pull-requests: read
+      contents: write
+    outputs:
+      pr: ${{ steps.repair.outputs.pr }}
+      package: ${{ steps.repair.outputs.package }}
+      head: ${{ steps.repair.outputs.head }}
+      tested: ${{ steps.repair.outputs.tested }}
+    steps:
+      - name: Select Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Recheck the PR and commit a validated proposal
+        id: repair
+        uses: Nimba-Solutions/nimba-actions/recover@v0.8.0
+        env:
+          NIMBA_COMMIT_REPAIR: 'true'
+        with:
+          runtime-token: ${{ secrets.NIMBA_RUNTIME_TOKEN }}
+          version: ${{ vars.NIMBA_VERSION }}
+          sha256: ${{ vars.NIMBA_SHA256 }}
+          key: ${{ inputs.provider != 'local' && secrets.NIMBA_AI_KEY || '' }}
+          provider: ${{ inputs.provider }}
+          model: ${{ inputs.model }}
+          endpoint: ${{ inputs.endpoint }}
+          mode: repair
+      - name: Stop if no correction was available
+        if: steps.repair.outputs.head == ''
+        run: echo '::error::No eligible patch. Review the diagnosis.' && exit 1
+
+  dispatch:
+    name: Start feature validation on the repaired commit
+    needs: propose
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+      pull-requests: read
+    steps:
+      - name: Run the repository’s feature workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ needs.propose.outputs.pr }}
+          HEAD_SHA: ${{ needs.propose.outputs.head }}
+          TESTED: ${{ needs.propose.outputs.tested }}
+          PACKAGE: ${{ needs.propose.outputs.package }}
+        run: |
+          set -eu
+          branch=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" |
+            jq -er 'select(.state == "open" and .head.sha == env.HEAD_SHA and
+              .merge_commit_sha == env.TESTED and .head.repo.full_name == env.GITHUB_REPOSITORY) | .head.ref')
+          gh workflow run nimba-feature.yml --repo "$GITHUB_REPOSITORY" --ref "$branch" \
+            -f repair-head="$HEAD_SHA" -f test-package="$PACKAGE"

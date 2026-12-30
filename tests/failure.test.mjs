@@ -19,6 +19,12 @@ const context = {
   NIMBA_PREPARE: 'success', NIMBA_SCRATCH: 'success', NIMBA_EXECUTE: 'failure', NIMBA_CLEANUP: 'success',
 }
 
+test('a dispatched feature reports the merge it tested and the PR head that triggered it', async () => {
+  const report = await finalize({ ...context, GITHUB_SHA: context.NIMBA_HEAD_SHA,
+    NIMBA_TESTED_SHA: context.GITHUB_SHA, NIMBA_SCRATCH: 'failure' })
+  assert.deepEqual(report.revision, { base: context.NIMBA_BASE_SHA, head: context.NIMBA_HEAD_SHA, tested: context.GITHUB_SHA })
+})
+
 function fixture(t) {
   const cwd = mkdtempSync(join(tmpdir(), 'nimba failure '))
   t.after(() => rmSync(cwd, { recursive: true, force: true }))

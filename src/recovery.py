@@ -66,7 +66,7 @@ def output(key, value):
 def verify():
     context = recovery_source()
     identity = check_run(context=context)
-    report = context[1] or download(identity)
+    report = download(identity)
     require(all(report[key] == value for key, value in identity.items()))
     repair = os.environ["MODE"] == "repair"
     config = inputs(report, repair)
@@ -75,7 +75,7 @@ def verify():
     (root / "failure.json").write_text(json.dumps(report, separators=(",", ":")))
     if repair:
         source(root / "source", identity["revision"]["head"])
-    (root / "round").write_text(str(context[2]))
+    (root / "round").write_text(str(context[1]))
     output("dir", root)
 
 
@@ -147,15 +147,12 @@ def publish():
     context = recovery_source()
     require(all(report[key] == value for key, value in check_run(context=context).items()))
     if os.environ.get("NIMBA_COMMIT_REPAIR") == "true" and patch.exists():
-        head, tested, package = commit.apply(directory, report, context[0], context[2])
-        output("round", context[2])
+        head, tested, package = commit.apply(directory, report, context[0], context[1])
         output("pr", context[0]["pull_requests"][0]["number"])
-        output("source", f"{context[0]['id']}/{context[0]['run_attempt']}/{context[0]['pull_requests'][0]['number']}")
         output("package", str(package).lower())
         output("head", head)
         output("tested", tested)
-        output("limit", (directory / "limit").read_text())
-        text += f"\nCommitted `{head}` to the pull request. Salesforce validation runs next.\n"
+        text += f"\nCommitted `{head}` to the pull request. The feature workflow runs next.\n"
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as file:
         file.write(text)
     if patch.exists():

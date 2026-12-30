@@ -43,7 +43,7 @@ for step in prepare:
     check_action(step)
     assert step["name"]
 assert prepare[-1]["with"]["persist-credentials"] is False
-assert prepare[-1]["with"]["ref"] == "${{ inputs.repair-sha || github.sha }}"
+assert prepare[-1]["with"]["ref"] == "${{ env.NIMBA_TESTED_SHA || github.sha }}"
 
 for workflow in ("feature", "beta", "install", "promote"):
     names = set()
@@ -59,11 +59,11 @@ for workflow in ("feature", "beta", "install", "promote"):
         for step in job.get("steps", []):
             assert step["name"], (workflow, key)
             check_action(step)
-assert refs == {"v0.3.0", "v0.7.0"}, refs
-for key in ("build", "install"):
+assert refs == {"v0.3.0", "v0.8.0"}, refs
+for key in ("source", "build", "install"):
     setup = steps("feature", key)[0]
-    assert setup["uses"] == prefix + "prepare@v0.7.0"
-    assert setup["with"]["repair-sha"] == "${{ inputs.repair-sha }}"
+    assert setup["uses"] == prefix + "prepare@v0.8.0"
+    assert "repair-sha" not in setup["with"]
 
 
 def check_job(workflow, key, operation, flow, org, environment):

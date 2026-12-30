@@ -54,7 +54,7 @@ class Guards(unittest.TestCase):
                         GITHUB_WORKFLOW_REF="owner/app/.github/workflows/nimba-recover.yml@refs/heads/main",
                         GITHUB_REF="refs/heads/main", GITHUB_RUN_ATTEMPT="1", GITHUB_ACTOR="alice",
                         GITHUB_TRIGGERING_ACTOR="alice", GITHUB_SHA=base, MODE="analyze")
-        self.pr = dict(state="open", user=actor, base=dict(ref="main", sha=base, repo=repo),
+        self.pr = dict(number=10, state="open", user=actor, base=dict(ref="main", sha=base, repo=repo),
                        head=dict(ref="dev", sha=head, repo=repo), merge_commit_sha=tested)
         self.job = dict(name="Check / Validate Salesforce source", run_id=42, head_sha=head, conclusion="failure",
                         steps=[dict(name="Save source validation failure", conclusion="success")])
@@ -80,36 +80,35 @@ class Guards(unittest.TestCase):
             with self.subTest(key=key), patch.dict(obj, {key: value}), self.assertRaises(ValueError):
                 check()
 
-    def test_retry_requires_the_exact_previous_commit_and_validation(self):
-        new = "d" * 40
-        self.pr["head"]["sha"] = new
-        self.api["git/commits/" + tested]["parents"][1]["sha"] = new
-        self.run_data["pull_requests"] = []
-        feedback = dict(report, run=dict(identity["run"], id="123", attempt=1),
-                        revision=dict(base=base, head=new, tested=tested))
-        event = dict(repository=repo, inputs=dict(previous="123", pr="10"))
-        Path(self.env["GITHUB_EVENT_PATH"]).write_text(json.dumps(event))
-        self.env.update(GITHUB_EVENT_NAME="workflow_dispatch", MODE="repair", NIMBA_COMMIT_REPAIR="true",
-                        GITHUB_ACTOR="github-actions[bot]", GITHUB_TRIGGERING_ACTOR="github-actions[bot]")
-        path = "Nimba-Solutions/nimba-actions/.github/workflows/heal.yml@v0.7.1"
+    def bot_revision(self):
+        self.api["pulls?state=open&base=main&head=owner%3Adev"] = [self.pr]
+        signed = dict(verification=dict(verified=True), message="Repair\n\nnimba-recovery: 123 (attempt 1/3)")
+        self.api["commits/" + head] = dict(author=dict(login="github-actions[bot]"), commit=signed)
+        return signed
+
+    def test_retry_requires_a_failed_feature_run_on_a_signed_repair(self):
+        signed = self.bot_revision()
+        bot = dict(login="github-actions[bot]", type="Bot")
+        self.run_data.update(event="workflow_dispatch", actor=bot, triggering_actor=bot, pull_requests=[])
+        Path(self.env["GITHUB_EVENT_PATH"]).write_text(json.dumps(
+            dict(repository=repo, action="completed", workflow_run=self.run_data)))
+        self.env.update(MODE="repair", NIMBA_COMMIT_REPAIR="true", GITHUB_ACTOR=bot["login"])
+        path = "Nimba-Solutions/nimba-actions/.github/workflows/heal.yml@v0.8.0"
         prior = self.api["actions/runs/123"] = dict(id=123, repository=repo, run_attempt=1, head_sha=base,
-            head_branch="main", path=".github/workflows/nimba-recover.yml", event="workflow_dispatch",
+            head_branch="main", path=".github/workflows/nimba-recover.yml", event="workflow_run",
             conclusion="success", referenced_workflows=[dict(path=path)])
-        signed = dict(verification=dict(verified=True))
-        self.api["commits/" + new] = dict(author=dict(login="github-actions[bot]"), commit=signed)
-        with patch.object(source, "artifact_json", return_value=dict(report=feedback, source="42/2/10")):
-            check = lambda: source.check_run(self.api.__getitem__, self.env)
-            for index, limit in [(1, 2), (3, 4), (999999, 1000000)]:
-                signed["message"] = f"Repair\n\nnimba-recovery: 123 (attempt {index}/{limit})\n"
-                self.assertEqual(check()["revision"], feedback["revision"])
-                self.assertEqual(source.recovery_source(self.api.__getitem__, self.env)[2], index + 1)
-            for obj, key, value in [(prior, "run_attempt", 2), (prior, "head_sha", head),
-                                    (self.env, "GITHUB_ACTOR", "alice"), (self.pr["head"], "sha", head),
-                                    (signed["verification"], "verified", False),
-                                    (signed, "message", "nimba-recovery: 123 (attempt 4/4)"),
-                                    (signed, "message", "nimba-recovery: 124 (attempt 1/4)")]:
-                with patch.dict(obj, {key: value}), self.assertRaises(ValueError):
-                    check()
+        check = lambda: source.check_run(self.api.__getitem__, self.env)
+        for index, limit in [(1, 2), (3, 4), (999999, 1000000)]:
+            signed["message"] = f"Repair\n\nnimba-recovery: 123 (attempt {index}/{limit})\n"
+            self.assertEqual(check(), identity)
+            self.assertEqual(source.recovery_source(self.api.__getitem__, self.env)[1], index + 1)
+        for obj, key, value in [(prior, "run_attempt", 2), (prior, "head_sha", head),
+                                (self.run_data, "actor", actor), (self.pr["head"], "sha", base),
+                                (signed["verification"], "verified", False),
+                                (signed, "message", "nimba-recovery: 123 (attempt 4/4)"),
+                                (prior, "conclusion", "failure"), (self.job, "conclusion", "success")]:
+            with patch.dict(obj, {key: value}), self.assertRaises(ValueError):
+                check()
 
     def test_repeats_only_the_package_checks_requested_for_this_source_run(self):
         build = dict(name="Check / Build feature package", head_sha=head, conclusion="failure")
@@ -120,15 +119,17 @@ class Guards(unittest.TestCase):
         with patch.dict(build, head_sha=base), self.assertRaises(ValueError):
             commit.package_requested(self.run_data, lambda _: jobs)
 
-    def test_package_validation_requires_current_signed_bot_commit_and_exact_merge(self):
-        self.env.update(REPAIR_SHA=tested, GITHUB_RUN_ID="123")
-        signed = dict(verification=dict(verified=True), message="Fix\n\nnimba-recovery: 123 (attempt 1/3)")
-        self.api["commits/" + head] = dict(author=dict(login="github-actions[bot]"), commit=signed)
-        for rev in [base, tested]:
+    def test_feature_dispatch_requires_current_signed_bot_commit_and_exact_merge(self):
+        signed = self.bot_revision()
+        self.env.update(REPAIR_SHA=head, GITHUB_SHA=head, GITHUB_EVENT_NAME="workflow_dispatch",
+                        GITHUB_REF="refs/heads/dev", GITHUB_ACTOR="github-actions[bot]",
+                        GITHUB_TRIGGERING_ACTOR="github-actions[bot]",
+                        GITHUB_WORKFLOW_REF="owner/app/.github/workflows/nimba-feature.yml@refs/heads/dev")
+        for rev in [base, head, tested]:
             self.api["git/trees/" + rev + "?recursive=1"] = dict(truncated=False, tree=[])
-        verify = lambda: commit.verify_package(self.env, self.api.__getitem__)
-        verify()
-        for obj, key, value in [(self.env, "REPAIR_SHA", base), (self.env, "GITHUB_RUN_ID", "111"),
+        verify = lambda: commit.verify_feature(self.env, self.api.__getitem__)
+        self.assertEqual(verify(), (base, tested))
+        for obj, key, value in [(self.env, "REPAIR_SHA", base), (self.env, "GITHUB_ACTOR", "alice"),
                                 (self.env, "GITHUB_EVENT_NAME", "pull_request"), (self.pr, "state", "closed"),
                                 (signed["verification"], "verified", False), (self.pr["base"], "sha", head)]:
             with patch.dict(obj, {key: value}), self.assertRaises(ValueError):
@@ -177,20 +178,21 @@ class Guards(unittest.TestCase):
                     commit.commit(self.pr, head, [], 1, 3)
             opener.return_value.open.assert_called_once()
 
-    def test_isolated_validation_permissions_and_attempt_limit(self):
-        jobs = yaml.safe_load((root / ".github/workflows/repair-attempt.yml").read_text())["jobs"]
-        self.assertEqual(jobs["validate"]["permissions"], {"contents": "read"})
-        self.assertNotIn("DEV_HUB", str(jobs["propose"]))
-        self.assertNotIn("checkout@", str(jobs["propose"]))
-        self.assertNotIn("contents", jobs["report"]["permissions"])
-        self.assertEqual(jobs["package"]["uses"], "./.github/workflows/feature.yml")
-        self.assertEqual(jobs["package"]["with"]["repair-sha"], "${{ needs.propose.outputs.tested }}")
-        self.assertIn("needs.package.result == 'success'", str(jobs["report"]))
-        stages = yaml.safe_load((root / ".github/workflows/heal.yml").read_text())["jobs"]
-        self.assertEqual(list(stages), ["attempt"])
-        self.assertEqual(jobs["report"]["permissions"]["actions"], "write")
-        self.assertIn("outputs.feedback == 'ready'", jobs["report"]["steps"][-1]["if"])
-        self.assertIn("gh workflow run nimba-recover.yml", jobs["report"]["steps"][-1]["run"])
+    def test_only_feature_validates_and_recovery_has_no_salesforce_access(self):
+        heal = (root / ".github/workflows/heal.yml").read_text()
+        jobs = yaml.safe_load(heal)["jobs"]
+        self.assertEqual(list(jobs), ["propose", "dispatch"])
+        for banned in ("DEV_HUB", "checkout@", "statuses:", "ci_validate_source", "environment:"):
+            self.assertNotIn(banned, heal)
+        self.assertEqual(jobs["propose"]["permissions"]["actions"], "read")
+        self.assertEqual(jobs["dispatch"]["permissions"], {"actions": "write", "pull-requests": "read"})
+        command = jobs["dispatch"]["steps"][-1]["run"]
+        self.assertIn("gh workflow run nimba-feature.yml", command)
+        self.assertIn('repair-head="$HEAD_SHA"', command)
+        self.assertIn('test-package="$PACKAGE"', command)
+        self.assertIn('.merge_commit_sha == env.TESTED', command)
+        feature = yaml.safe_load((root / ".github/workflows/feature.yml").read_text())
+        self.assertNotIn("if", feature["jobs"]["source"])
 
     def test_archive(self):
         for invalid in [archive(b"{}", "../failure.json"), archive(b"{}", "failure.json", "second"),

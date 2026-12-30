@@ -9,10 +9,6 @@ on:
       VALIDATION_AUTH_URL:
         required: false
     inputs:
-      repair-sha:
-        description: Verified merge revision supplied by the repair workflow after source validation.
-        type: string
-        default: ''
       capture-failure:
         description: Save failure.json for seven days if source validation fails.
         type: boolean
@@ -35,7 +31,6 @@ permissions:
 
 jobs:
   source:
-    if: inputs.repair-sha == ''
     name: Validate Salesforce source
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -45,7 +40,7 @@ jobs:
     steps:
       - name: Prepare Nimba and sign in to the Dev Hub
         id: prepare
-        uses: Nimba-Solutions/nimba-actions/prepare@v0.3.0
+        uses: Nimba-Solutions/nimba-actions/prepare@v0.8.0
         with:
           operation: source
           writer-prs: ${{ inputs.writer-prs }}
@@ -72,7 +67,7 @@ jobs:
         run: node "$NIMBA_CLI" org delete feature
       - name: Save source validation failure
         if: failure() && inputs.capture-failure
-        uses: Nimba-Solutions/nimba-actions/failure@v0.3.0
+        uses: Nimba-Solutions/nimba-actions/failure@v0.8.0
         with:
           prepare: ${{ steps.prepare.outcome }}
           scratch: ${{ steps.scratch.outcome }}
@@ -94,10 +89,9 @@ jobs:
       dependencies: ${{ steps.build.outputs.dependencies }}
     steps:
       - name: Prepare Nimba and sign in to the Dev Hub
-        uses: Nimba-Solutions/nimba-actions/prepare@v0.7.0
+        uses: Nimba-Solutions/nimba-actions/prepare@v0.8.0
         with:
           operation: feature-build
-          repair-sha: ${{ inputs.repair-sha }}
           writer-prs: ${{ inputs.writer-prs }}
           version: ${{ vars.NIMBA_VERSION }}
           sha256: ${{ vars.NIMBA_SHA256 }}
@@ -127,10 +121,9 @@ jobs:
       deployment: false
     steps:
       - name: Prepare Nimba and sign in to the Dev Hub
-        uses: Nimba-Solutions/nimba-actions/prepare@v0.7.0
+        uses: Nimba-Solutions/nimba-actions/prepare@v0.8.0
         with:
           operation: test
-          repair-sha: ${{ inputs.repair-sha }}
           writer-prs: ${{ inputs.writer-prs }}
           version: ${{ vars.NIMBA_VERSION }}
           sha256: ${{ vars.NIMBA_SHA256 }}
