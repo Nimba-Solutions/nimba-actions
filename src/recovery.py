@@ -145,7 +145,8 @@ def publish():
         text += "\nNo patch was proposed.\n"
     require(all(report[key] == value for key, value in check_run().items()))
     if os.environ.get("NIMBA_REPAIR_ROUND") and patch.exists():
-        head, tested = commit.apply(directory, report)
+        head, tested, package = commit.apply(directory, report)
+        output("package", str(package).lower())
         output("head", head)
         output("tested", tested)
         output("limit", (directory / "limit").read_text())

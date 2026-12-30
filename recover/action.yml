@@ -25,6 +25,9 @@ inputs:
     description: Choose analyze or repair.
     default: analyze
 outputs:
+  package:
+    description: The original PR ran a feature package build.
+    value: ${{ steps.publish.outputs.package }}
   head:
     description: Repair commit on the pull request.
     value: ${{ steps.publish.outputs.head }}

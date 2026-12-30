@@ -38,6 +38,7 @@ jobs:
       pull-requests: read
       contents: write
     outputs:
+      package: ${{ steps.repair.outputs.package }}
       head: ${{ steps.repair.outputs.head }}
       tested: ${{ steps.repair.outputs.tested }}
       limit: ${{ steps.repair.outputs.limit }}
@@ -49,7 +50,7 @@ jobs:
           package-manager-cache: false
       - name: Recheck the PR and commit a validated proposal
         id: repair
-        uses: Nimba-Solutions/nimba-actions/recover@v0.5.0
+        uses: Nimba-Solutions/nimba-actions/recover@v0.6.0
         env:
           NIMBA_REPAIR_ROUND: ${{ inputs.attempt }}
           NIMBA_REPAIR_FEEDBACK: ${{ inputs.feedback }}
@@ -125,9 +126,24 @@ jobs:
           head: ${{ needs.propose.outputs.head }}
           tested: ${{ needs.propose.outputs.tested }}
 
+  package:
+    name: Test the repaired feature package
+    needs: [propose, validate]
+    if: needs.propose.outputs.package == 'true' && needs.validate.outputs.outcome == 'success'
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/feature.yml
+    with:
+      test-package: true
+      repair-sha: ${{ needs.propose.outputs.tested }}
+    secrets:
+      NIMBA_RUNTIME_TOKEN: ${{ secrets.NIMBA_RUNTIME_TOKEN }}
+      DEV_HUB_AUTH_URL: ${{ secrets.DEV_HUB_AUTH_URL }}
+
   report:
     name: Record the result on the PR commit
-    needs: [propose, validate]
+    needs: [propose, validate, package]
     if: always() && needs.propose.outputs.head != ''
     runs-on: ubuntu-24.04
     permissions:
@@ -140,7 +156,7 @@ jobs:
           HEAD_SHA: ${{ needs.propose.outputs.head }}
           TESTED: ${{ needs.propose.outputs.tested }}
           PR: ${{ github.event.workflow_run.pull_requests[0].number }}
-          PASSED: ${{ needs.validate.result == 'success' && needs.validate.outputs.outcome == 'success' }}
+          PASSED: ${{ needs.validate.result == 'success' && needs.validate.outputs.outcome == 'success' && (needs.propose.outputs.package == 'false' || needs.package.result == 'success') }}
           RETRY: ${{ needs.validate.outputs.feedback != '' }}
         run: |
           set -eu
