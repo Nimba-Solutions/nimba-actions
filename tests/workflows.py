@@ -22,8 +22,8 @@ root = Path(__file__).resolve().parents[1]
 prefix = "Nimba-Solutions/nimba-actions/"
 run_action = yaml.safe_load((root / "run/action.yml").read_text())
 assert run_action["runs"] == {"using": "node24", "main": "index.mjs"}
-for name in ("heal", "heal-mode"):
-    assert not run_action["inputs"][name].get("default")
+assert not run_action["inputs"]["fix"].get("default")
+assert {"heal", "heal-mode"}.isdisjoint(run_action["inputs"])
 assert all("value" not in item for item in run_action["outputs"].values())
 prepare = yaml.safe_load((root / "prepare/action.yml").read_text())["runs"]["steps"]
 refs = set()

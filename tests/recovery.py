@@ -293,13 +293,20 @@ class Guards(unittest.TestCase):
         # Simulate the normalized settings returned by the CLI's Flowkit dependency.
         package = self.dir / "node_modules/@db-lyon/flowkit"
         package.mkdir(parents=True)
-        (package / "recovery.js").write_text("exports.recoveryConfig = text => JSON.parse(text).heal")
+        (package / "recovery.js").write_text("""
+            exports.recoveryConfig = text => {
+              const { fix, fix_options } = JSON.parse(text)
+              return { ...fix_options, enabled: fix === true, mode: fix === true ? 'repair' : 'off' }
+            }
+        """)
         manifest = self.dir / "nimba.yml"
-        settings = dict(mode="repair", apply="commit", max_attempts=4)
-        for override, allowed in [({}, True), (dict(enabled=True), True), (dict(enabled=False), False),
-                                  (dict(mode="analyze"), False), (dict(apply="patch"), False)]:
-            with self.subTest(override=override):
-                manifest.write_text(json.dumps({"heal": {**settings, **override}}))
+        for fix, apply, allowed in [(True, "commit", True), (False, "commit", False),
+                                    (None, "commit", False), (True, "patch", False)]:
+            with self.subTest(fix=fix, apply=apply):
+                settings = {"fix_options": dict(apply=apply, max_attempts=4)}
+                if fix is not None:
+                    settings["fix"] = fix
+                manifest.write_text(json.dumps(settings))
                 result = subprocess.run(["node", root / "src/policy.mjs", self.dir / "cli", manifest],
                                         capture_output=True, text=True)
                 self.assertEqual(result.returncode == 0, allowed, result.stderr)

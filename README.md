@@ -107,14 +107,11 @@ Set `mode: repair` only if you also authorize sending the full contents of up to
 
 Use `heal.yml@v0.11.0` instead of `recover.yml` to commit corrections through a private GitHub App. The diagnosis job has read access. A separate job checks the proposed patch and uses the app to commit against the verified PR head. The PR head branch must be unprotected and cannot start with `release/`, `beta/`, `refs/`, `nimba-repair/` or `nimba/repair/`. The pull request may change only existing Apex classes under `force-app/main/default/classes`. Nimba can edit only implementation classes cited in the deployment failure.
 
-Use Nimba CLI `0.1.0-beta.12` or later with Flowkit `0.28.0` or later. On the default branch, replace the old `recovery` section in `nimba.yml` with `heal`. Setting `enabled: true` without a mode allows repairs. For diagnosis only, use `mode: analyze` and omit `apply`.
-
-To let the app commit a correction, use these settings.
+Use Nimba CLI `0.1.0-beta.12` or later with Flowkit `0.29.0` or later. To let the app commit a correction, replace the old `heal` or `recovery` section in the default branch’s `nimba.yml` with these settings.
 
 ```yaml
-heal:
-  enabled: true
-  mode: repair
+fix: true
+fix_options:
   apply: commit
   max_attempts: 3
 ```
@@ -227,20 +224,13 @@ Use `prepare` to check the event and target, install the tools, sign in to the D
 
 The `run` action accepts either a flow or a task. Pass overrides as a JSON object in `options`. For package flows, `outputs` maps each requested output to a step field, for example `{"version-id":"1.subscriber_package_version_id"}`. The action validates requested outputs before publishing them. Task data and raw CLI logs stay out of GitHub summaries.
 
-### Recovery during a run
+### Automatic fixes during a run
 
-With Nimba CLI `0.1.0-beta.12` or later, the `run` action uses the `heal` settings in `nimba.yml` for local runs and manual runs on the default branch. GitHub Actions requires a clean checkout of the dispatched commit. Supply model credentials only to that trusted step.
+With Nimba CLI `0.1.0-beta.12` or later, `run@v0.14.0` uses the `fix` setting in `nimba.yml` for local runs and manual runs on the default branch. GitHub Actions requires a clean checkout of the dispatched commit. Supply model credentials only to that trusted step.
 
-To override the project settings for one run, set these inputs under `with`.
+Set `fix: true` in `nimba.yml` to allow automatic fixes. Put optional settings such as `max_attempts`, `model`, `apply`, `diagnose` and `propose` under `fix_options`.
 
-| Input | Effect |
-| --- | --- |
-| `heal: true` | Enable recovery. |
-| `heal: false` | Disable recovery. |
-| `heal-mode: analyze` | Diagnose the failure without editing files. |
-| `heal-mode: repair` | Allow a correction and retry when the CLI can verify the change. |
-
-Either mode enables recovery. Omit `heal-mode` when setting `heal: false`. Setting `NIMBA_AI_MODE=off` disables recovery even on trusted runs.
+To override the project for one run, set `fix: true` or `fix: false` under `with`. The action passes `--fix` or `--no-fix` to the CLI. Setting `NIMBA_AI_MODE=off` disables fixes even on trusted runs.
 
 The action disables recovery for PRs, package operations and runs that request `outputs` or set `capture-failure: true`. It rejects requests to enable recovery in those contexts.
 
