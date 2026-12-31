@@ -26,7 +26,7 @@ function fixture() {
     if (path === 'pulls/8') return live
     if (path === 'commits/' + fix) return {
       sha: fix, author: { login: 'github-actions[bot]' }, parents: [{ sha: head }],
-      commit: { message: 'Fix Apex after source validation\n\nnimba-fix: 123 (PR #8)', verification: { verified: true } },
+      commit: { message: '🐛 Correct the permission assignment lookup\n\nnimba-fix: 123 (PR #8)', verification: { verified: true } },
       files: [{ filename: 'force-app/main/default/classes/PermissionChecker.cls',
         patch: '@@ -40,5 +40,5 @@\n context\n more\n context\n- return !assigments.isEmpty();\n+ return !assignments.isEmpty();\n end' }]
     }

@@ -1,3 +1,5 @@
+import { identifierChange } from './identifier.mjs'
+
 // Only render a one-token identifier edit. Never quote a source line or arbitrary commit text.
 function change(files) {
   if (files?.length !== 1) return
@@ -12,15 +14,8 @@ function change(files) {
   const before = lines[index].slice(1)
   const after = lines[index + 1].slice(1)
   const target = Number(hunk[1]) + index - 1
-  for (const match of before.matchAll(/\b[A-Za-z]\w{0,79}\b/g)) {
-    const start = match.index
-    const suffix = before.slice(start + match[0].length)
-    if (!after.startsWith(before.slice(0, start)) || !after.endsWith(suffix)) continue
-    const next = after.slice(start, after.length - suffix.length)
-    if (!/^[A-Za-z]\w{0,79}$/.test(next) || next === match[0]) continue
-    if ([file, match[0], next].some(name => /^(?:gh[pousr]_|github_pat_|AKIA|00D\w{12})/i.test(name))) return
-    return { file, target, from: match[0], to: next }
-  }
+  const edit = identifierChange(file, before, after)
+  if (edit) return { ...edit, target }
 }
 
 function sourceResult(env) {
@@ -70,7 +65,7 @@ export async function fixSummary(env, pr, request, url, head, run, state, descri
   let fix = 'Nimba corrected the identifier in ' + head.slice(0, 7) + '.'
   try {
     const record = await request('commits/' + head)
-    const marker = /^Fix Apex after source validation\n\nnimba-fix: ([1-9]\d*) \(PR #([1-9]\d*)\)$/.exec(record.commit.message.trim())
+    const marker = /^[^\n]+\n\nnimba-fix: ([1-9]\d*) \(PR #([1-9]\d*)\)$/.exec(record.commit.message.trim())
     if (record.sha === head && record.author?.login === 'github-actions[bot]' &&
         record.commit.verification?.verified && marker?.[2] === String(pr.number)) {
       if (!pending) errorLink = url + '/actions/runs/' + marker[1]

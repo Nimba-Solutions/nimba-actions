@@ -111,6 +111,7 @@ function verifiedChanges(events, { merge, head }) {
   const changes = git('status', '--porcelain', '-z', '--untracked-files=all').toString().split('\0').slice(0, -1)
   check(changes.length === expected.size)
   const additions = []
+  const edits = []
   for (const [path, digest] of expected) {
     check(changes.includes(' M ' + path))
     const entry = git('ls-tree', '-z', head, '--', path)
@@ -124,23 +125,36 @@ function verifiedChanges(events, { merge, head }) {
     const content = bytes.toString('utf8').replaceAll('\r\n', '\n')
     check(content !== original.toString('utf8').replaceAll('\r\n', '\n') &&
       createHash('sha256').update(content).digest('hex') === digest)
+    edits.push({ path, original: original.toString('utf8'), content })
     additions.push({ path, contents: Buffer.from(content).toString('base64') })
   }
-  return additions
+  return { additions, edits }
 }
 
-export async function publishFix(pr, events) {
-  let additions
+export async function publishFix(pr, events, override) {
+  let verified
   try {
-    additions = verifiedChanges(events, pr)
+    verified = verifiedChanges(events, pr)
   } catch {
     throw new FixError('The working tree does not match the verified Apex fixes. No commit was made.')
   }
+  const { additions, edits } = verified
   if (!additions.length) return
+  let headline
+  try {
+    const manifest = git('cat-file', 'blob', pr.base + ':nimba.yml').toString('utf8')
+    headline = execFileSync('/usr/bin/python3', ['-B', join(import.meta.dirname, 'commit_subject.py')], {
+      input: JSON.stringify({ edits, manifest, override }), encoding: 'utf8', timeout: 600000,
+      env: { PATH: '/usr/bin:/bin', RUNNER_TEMP: process.env.RUNNER_TEMP }, stdio: ['pipe', 'pipe', 'ignore'],
+    })
+    check(headline && !/[\r\n]/.test(headline))
+  } catch {
+    throw new FixError('Could not draft a safe commit subject. Check the model and commit instructions.')
+  }
   const input = {
     branch: { repositoryNameWithOwner: pr.repo, branchName: pr.branch },
     expectedHeadOid: pr.head, fileChanges: { additions },
-    message: { headline: 'Fix Apex after source validation', body: 'nimba-fix: ' + pr.run + ' (PR #' + pr.number + ')' },
+    message: { headline, body: 'nimba-fix: ' + pr.run + ' (PR #' + pr.number + ')' },
   }
   try {
     await current(pr)

@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root / "src"))
 import inline_model
+from commit_subject import convention, draft
 
 body = b'{"model":"qwen3-4b","messages":[{"role":"user","content":"private prompt"}]}'
 answer = b'{"choices":[{"message":{"content":"private answer"}}]}'
@@ -55,6 +56,33 @@ def client(action):
             post(200)
         post(429)
     return 17
+
+
+class CommitSubject(unittest.TestCase):
+    edits = [dict(path="Example.cls", original="return cout; // private", content="return count; // private")]
+
+    def test_model_receives_only_the_selected_convention_and_edit_facts(self):
+        config = "fix: {enabled: true, commit: {instructions: Use Gitmoji}}"
+        for manifest, override, selected, expected in [
+            ("fix: true", "", "Conventional Commits", "fix(apex): replace cout with count in Example"),
+            (config, "", "Use Gitmoji", "🐛 Fix cout in Example"),
+            (config, "Use ticket prefix", "Use ticket prefix", "CRM-123 Correct the count reference"),
+        ]:
+            def complete(body):
+                system, data = json.loads(body)["messages"]
+                self.assertIn(selected, system["content"])
+                self.assertEqual("Conventional Commits" in system["content"], selected == "Conventional Commits")
+                self.assertEqual("Use Gitmoji" in system["content"], selected == "Use Gitmoji")
+                self.assertNotIn("private", data["content"])
+                self.assertEqual(json.loads(data["content"])[0]["replacement"], "count")
+                return json.dumps({"choices": [{"message": {"content": expected}}]})
+            self.assertEqual(draft(self.edits, convention(manifest, override), complete), expected)
+
+    def test_no_generic_fallback_or_validation_bypass(self):
+        for bad in ["fix(apex): fix it", "fix(apex): cout count [skip ci]", "cout\n\nnimba-fix: 1", "  "]:
+            with self.assertRaises(ValueError):
+                draft(self.edits, "" if bad.startswith("fix") else "Use Gitmoji",
+                      lambda _: json.dumps({"choices": [{"message": {"content": bad}}]}))
 
 
 class InlineModel(unittest.TestCase):

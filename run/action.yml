@@ -1,6 +1,9 @@
 name: Run Nimba
 description: Run one Nimba flow or task after setup.
 inputs:
+  fix-commit-instructions:
+    description: Override the project instructions for drafting automatic fix commit subjects.
+    default: ''
   inline-pr:
     description: Allow the feature workflow to verify and commit Apex fixes after successful source validation.
     default: 'false'

@@ -7,6 +7,9 @@ on:
       NIMBA_AI_KEY:
         required: false
     inputs:
+      fix-commit-instructions:
+        type: string
+        default: ''
       provider:
         type: string
         default: local
@@ -46,7 +49,7 @@ jobs:
           package-manager-cache: false
       - name: Prepare a correction without write access
         id: repair
-        uses: Nimba-Solutions/nimba-actions/recover@v0.11.0
+        uses: Nimba-Solutions/nimba-actions/recover@v0.17.2
         env:
           NIMBA_COMMIT_REPAIR: 'true'
           NIMBA_REPAIR_BOT: ${{ vars.NIMBA_REPAIR_BOT }}
@@ -87,10 +90,11 @@ jobs:
           node-version: '24'
           package-manager-cache: false
       - name: Verify the current PR and publish as the repository app
-        uses: Nimba-Solutions/nimba-actions/commit@v0.11.0
+        uses: Nimba-Solutions/nimba-actions/commit@v0.17.2
         with:
           runtime-token: ${{ secrets.NIMBA_RUNTIME_TOKEN }}
           version: ${{ vars.NIMBA_VERSION }}
           sha256: ${{ vars.NIMBA_SHA256 }}
           client-id: ${{ vars.NIMBA_APP_CLIENT_ID }}
+          fix-commit-instructions: ${{ inputs.fix-commit-instructions }}
           bot: ${{ vars.NIMBA_REPAIR_BOT }}

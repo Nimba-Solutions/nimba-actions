@@ -19,7 +19,7 @@ permissions:
 jobs:
   install:
     name: Beta revalidation
-    uses: Nimba-Solutions/nimba-actions/.github/workflows/install.yml@v0.17.0
+    uses: Nimba-Solutions/nimba-actions/.github/workflows/install.yml@v0.17.2
     with:
       beta-run-id: ${{ inputs.beta-run-id }}
       version-id: ${{ inputs.version-id }}

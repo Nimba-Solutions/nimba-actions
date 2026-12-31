@@ -155,6 +155,8 @@ async function publish(requested, values) {
 }
 
 try {
+  const instructions = process.env['INPUT_FIX-COMMIT-INSTRUCTIONS'] ?? ''
+  delete process.env['INPUT_FIX-COMMIT-INSTRUCTIONS']
   const token = process.env['INPUT_FIX-TOKEN']
   for (const [key, value] of Object.entries(process.env)) {
     if (['INPUT_FIX-TOKEN', 'GITHUB_TOKEN', 'GH_TOKEN'].includes(key) || (token && value === token)) delete process.env[key]
@@ -163,7 +165,7 @@ try {
   const { values, applied } = await run(args, fix)
   await publish(outputs, values)
   if (object(fix)) {
-    const url = await publishFix(fix, applied)
+    const url = await publishFix(fix, applied, instructions)
     if (url) report.fixed(fix, url)
   }
   if (process.env.GITHUB_ACTIONS === 'true' && process.env.GITHUB_EVENT_NAME === 'pull_request' &&
