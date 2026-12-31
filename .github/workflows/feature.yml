@@ -28,9 +28,14 @@ on:
 permissions:
   contents: read
   pull-requests: read
+  actions: read
 
 jobs:
   source:
+    permissions:
+      actions: read
+      contents: write
+      pull-requests: read
     name: Validate Salesforce source
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -39,7 +44,7 @@ jobs:
     steps:
       - name: Prepare Nimba and sign in to the Dev Hub
         id: prepare
-        uses: Nimba-Solutions/nimba-actions/prepare@v0.11.0
+        uses: Nimba-Solutions/nimba-actions/prepare@v0.14.0
         env:
           NIMBA_REPAIR_BOT: ${{ vars.NIMBA_REPAIR_BOT }}
         with:
@@ -55,11 +60,11 @@ jobs:
         run: node "$NIMBA_CLI" org create feature
       - name: Deploy source and run Apex tests
         id: execute
-        uses: Nimba-Solutions/nimba-actions/run@v0.3.0
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
+        uses: Nimba-Solutions/nimba-actions/run@v0.14.0
         with:
           flow: ci_validate_source
+          inline-pr: ${{ inputs.writer-prs && github.event_name == 'pull_request' && github.event.sender.type == 'User' && !inputs.capture-failure }}
+          fix-token: ${{ inputs.writer-prs && github.event_name == 'pull_request' && github.event.sender.type == 'User' && !inputs.capture-failure && github.token || '' }}
           capture-failure: ${{ inputs.capture-failure }}
           org: feature
       - name: Delete the scratch org
@@ -89,7 +94,7 @@ jobs:
       dependencies: ${{ steps.build.outputs.dependencies }}
     steps:
       - name: Prepare Nimba and sign in to the Dev Hub
-        uses: Nimba-Solutions/nimba-actions/prepare@v0.11.0
+        uses: Nimba-Solutions/nimba-actions/prepare@v0.14.0
         env:
           NIMBA_REPAIR_BOT: ${{ vars.NIMBA_REPAIR_BOT }}
         with:
@@ -122,7 +127,7 @@ jobs:
       name: Feature Validation
     steps:
       - name: Prepare Nimba and sign in to the Dev Hub
-        uses: Nimba-Solutions/nimba-actions/prepare@v0.11.0
+        uses: Nimba-Solutions/nimba-actions/prepare@v0.14.0
         env:
           NIMBA_REPAIR_BOT: ${{ vars.NIMBA_REPAIR_BOT }}
         with:

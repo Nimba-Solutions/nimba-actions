@@ -1,0 +1,129 @@
+"""Run Nimba with a private loopback endpoint. Start Qwen only for a valid request."""
+
+import http.client
+import json
+import os
+import secrets
+import signal
+import subprocess
+import sys
+from contextlib import ExitStack, redirect_stdout
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from urllib.parse import urlsplit
+
+from local_model import local_model
+
+PATH = "/v1/chat/completions"
+LIMIT = 1024 * 1024
+
+
+class Endpoint(HTTPServer):
+    timeout = 0.2
+
+    def __init__(self, stack):
+        super().__init__(("127.0.0.1", 0), Completion)
+        self.stack = stack
+        self.key = secrets.token_hex(32)
+        self.model = None
+        self.remaining = 6
+
+    def handle_error(self, request, client_address):
+        # Neither request details nor exception strings belong in CI logs.
+        print("Local inference request failed.", file=sys.stderr)
+
+    def complete(self, body):
+        self.remaining -= 1
+        if self.model is None:
+            self.model = self.stack.enter_context(local_model(os.environ["RUNNER_TEMP"]))
+        port = urlsplit(self.model["NIMBA_AI_ENDPOINT"]).port
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=480)
+        try:
+            connection.request("POST", PATH, body, {
+                "Authorization": "Bearer " + self.model["NIMBA_AI_KEY"],
+                "Content-Type": "application/json",
+            })
+            response = connection.getresponse()
+            if response.status != 200:
+                raise RuntimeError()
+            data = response.read(LIMIT + 1)
+            if len(data) > LIMIT:
+                raise ValueError()
+            return data
+        finally:
+            connection.close()
+
+
+class Completion(BaseHTTPRequestHandler):
+    timeout = 10
+
+    def log_message(self, *args):
+        pass
+
+    def do_POST(self):
+        if self.path != PATH or self.requestline.split()[1] != PATH:
+            return self.send_error(404)
+        if not secrets.compare_digest(self.headers.get("Authorization", "").encode(),
+                                      b"Bearer " + self.server.key.encode()):
+            return self.send_error(401)
+        if not self.server.remaining:
+            return self.send_error(429)
+        lengths = self.headers.get_all("Content-Length", [])
+        if "Transfer-Encoding" in self.headers or len(lengths) != 1 or not lengths[0].isdecimal():
+            return self.send_error(400)
+        if len(lengths[0]) > 7 or not 0 < int(lengths[0]) <= LIMIT:
+            return self.send_error(413)
+        body = self.rfile.read(int(lengths[0]))
+        try:
+            request = json.loads(body)
+        except (ValueError, RecursionError):
+            return self.send_error(400)
+        if (len(body) != int(lengths[0]) or not isinstance(request, dict)
+                or request.get("model") != "qwen3-4b" or request.get("stream")
+                or not isinstance(request.get("messages"), list) or not request["messages"]):
+            return self.send_error(400)
+        try:
+            data = self.server.complete(body)
+        except Exception:
+            self.server.remaining = 0
+            return self.send_error(502)
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+
+def run(command):
+    env = os.environ.copy()
+    for key in ("INPUT_FIX-TOKEN", "GITHUB_TOKEN", "GH_TOKEN", "OPENAI_API_KEY", "ANTHROPIC_API_KEY"):
+        env.pop(key, None)
+    # Only Python diagnostics are redirected. The CLI inherits the original stdout descriptor.
+    with redirect_stdout(sys.stderr), ExitStack() as stack, Endpoint(stack) as server:
+        env.update(NIMBA_AI_PROVIDER="openai-compatible", NIMBA_AI_MODEL="qwen3-4b",
+                   NIMBA_AI_ENDPOINT=f"http://127.0.0.1:{server.server_port}/v1", NIMBA_AI_KEY=server.key)
+        child = subprocess.Popen(command, env=env)
+        try:
+            while child.poll() is None:
+                server.handle_request()
+            return child.returncode if child.returncode >= 0 else 128 - child.returncode
+        finally:
+            if child.poll() is None:
+                child.terminate()
+                try:
+                    child.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    child.kill()
+                    child.wait()
+
+
+def stop(signum, frame):
+    raise SystemExit(128 + signum)
+
+
+if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+    try:
+        sys.exit(run(sys.argv[1:]))
+    except Exception:
+        sys.exit("Could not run Nimba with local inference.")

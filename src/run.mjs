@@ -1,9 +1,10 @@
 import { Report } from './report.mjs'
 import { Capture, sourceFlow } from './evidence.mjs'
-import { execFileSync, spawn } from 'node:child_process'
+import { authorizeFixes, publishFix, FixError } from './publish-fix.mjs'
+import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { appendFile, readFile } from 'node:fs/promises'
-import { isAbsolute } from 'node:path'
+import { appendFile } from 'node:fs/promises'
+import { isAbsolute, join } from 'node:path'
 import { createInterface } from 'node:readline'
 
 const versionId = value => typeof value === 'string' && /^04t[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$/.test(value)
@@ -26,21 +27,7 @@ function entries(text) {
   throw new InputError('Options and outputs must be JSON objects.')
 }
 
-async function trustedCheckout(env) {
-  if (!env.GITHUB_ACTIONS && !env.GITHUB_EVENT_NAME && !env.GITHUB_RUN_ID && !env.CI) return true
-  if (env.GITHUB_ACTIONS !== 'true' || env.GITHUB_EVENT_NAME !== 'workflow_dispatch') return false
-  try {
-    const { repository } = JSON.parse(await readFile(env.GITHUB_EVENT_PATH, 'utf8'))
-    if (!repository?.default_branch || !env.GITHUB_REPOSITORY || repository.full_name !== env.GITHUB_REPOSITORY ||
-        env.GITHUB_REF !== 'refs/heads/' + repository.default_branch || !/^[a-f0-9]{40}$/.test(env.GITHUB_SHA)) return false
-    const git = (...args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
-    return git('rev-parse', 'HEAD') === env.GITHUB_SHA && !git('status', '--porcelain', '--untracked-files=all')
-  } catch {
-    return false
-  }
-}
-
-async function allowFixes(env, name, outputs, args) {
+async function allowFixes(env, name, outputs, args, token) {
   const fix = env.NIMBA_FIX ?? ''
   if (!['', 'true', 'false'].includes(fix)) throw new InputError('Set fix to true or false.')
   const requested = fix === 'true'
@@ -49,22 +36,30 @@ async function allowFixes(env, name, outputs, args) {
     if (requested) throw new InputError('Recovery cannot run with package operations or failure capture.')
     return false
   }
-  if (!await trustedCheckout(env)) {
-    if (requested) throw new InputError('Recovery requires a clean checkout of the manually dispatched default branch or a local run.')
+  if (env.NIMBA_INLINE_PR === 'true') {
+    if (fix === 'false' || env.NIMBA_AI_MODE === 'off') return false
+    if (env.NIMBA_FLOW !== sourceFlow || env.NIMBA_ORG !== 'feature' || entries(env.NIMBA_OPTIONS).length ||
+        env.NIMBA_DELETE_ORG === 'true' || requested) {
+      throw new InputError('Inline PR fixes require the standard feature source flow and project settings.')
+    }
+    return authorizeFixes(token)
+  }
+  if (env.GITHUB_ACTIONS || env.GITHUB_EVENT_NAME || env.GITHUB_RUN_ID || env.CI) {
+    if (requested) throw new InputError('Automatic fixes require an authorized feature PR or a local run.')
     return false
   }
   if (fix) args.push(requested ? '--fix' : '--no-fix')
   return fix !== 'false' && env.NIMBA_AI_MODE !== 'off'
 }
 
-async function inputs(env) {
+async function inputs(env, token) {
   const { NIMBA_CLI: cli, NIMBA_FLOW: flow, NIMBA_TASK: task, NIMBA_ORG: org, NIMBA_DELETE_ORG: remove = 'false' } = env
   if (!cli || !isAbsolute(cli)) throw new InputError('Run Nimba setup first.')
   if (!!flow === !!task || !/^[\w][\w.:-]*$/.test(flow || task)) throw new InputError('Specify one flow or task name.')
   if (!['true', 'false'].includes(remove) || (task && remove === 'true')) throw new InputError('Only flows support delete-org.')
   const args = [cli, flow ? 'flow' : 'task', 'run', flow || task, '--json', '--no-prompt']
   const outputs = entries(env.NIMBA_OUTPUTS)
-  const fix = await allowFixes(env, flow || task, outputs, args)
+  const fix = await allowFixes(env, flow || task, outputs, args, token)
   if (org?.startsWith('-')) throw new InputError('An org name cannot begin with a dash.')
   if (org) args.push('--org', org)
   const hub = env.NIMBA_PACKAGE_HUB_ID
@@ -97,17 +92,22 @@ async function run(args, fix) {
   let capture = process.env.NIMBA_CAPTURE_FAILURE === 'true' && args[1] === 'flow' && args[3] === sourceFlow
     ? new Capture() : undefined
   const env = { ...process.env }
+  const inline = object(fix)
+  const applied = []
   delete env.NIMBA_FIX_TRUSTED
   if (fix && !env.NIMBA_FIX) env.NIMBA_FIX_TRUSTED = 'true'
   delete env.NIMBA_FIX
-  if (!fix) {
+  delete env.NIMBA_INLINE_PR
+  if (!fix || inline) {
     for (const key of Object.keys(env)) {
       if (/^(NIMBA_AI_.*|OPENAI_API_KEY|ANTHROPIC_API_KEY)$/i.test(key)) delete env[key]
     }
-    env.NIMBA_AI_MODE = 'off'
+    if (!fix) env.NIMBA_AI_MODE = 'off'
   }
   for (const key of ['GITHUB_OUTPUT', 'GITHUB_ENV', 'GITHUB_PATH', 'GITHUB_STEP_SUMMARY', 'NIMBA_OPTIONS', 'NIMBA_OUTPUTS']) delete env[key]
-  const child = spawn(process.execPath, args, { env, stdio: ['ignore', 'pipe', 'ignore'] })
+  const command = inline ? [process.platform === 'win32' ? 'python' : '/usr/bin/python3',
+    '-B', join(import.meta.dirname, 'inline_model.py'), process.execPath, ...args] : [process.execPath, ...args]
+  const child = spawn(command[0], command.slice(1), { env, stdio: ['ignore', 'pipe', 'ignore'] })
   const lines = createInterface({ input: child.stdout, crlfDelay: Infinity })
   let invalid = false
   // Drain the stream even on invalid output so the CLI can finish scratch org cleanup.
@@ -118,6 +118,7 @@ async function run(args, fix) {
       row = JSON.parse(line)
       if (end || typeof row?.event !== 'string') invalid = true
       if (row.event === 'recovery' && !fix) invalid = true
+      if (inline && row.event === 'recovery' && row.phase === 'applied') applied.push(row)
       if (!end) report.event(row)
       if (row.event === 'run.end') end = row
     } catch {
@@ -134,7 +135,7 @@ async function run(args, fix) {
   const [code] = await once(child, 'close')
   if (capture && !invalid && code && end?.success === false && end.name === sourceFlow) await capture.save()
   if (code !== 0 || invalid || end?.success !== true) throw new Error()
-  return end.outputs === undefined ? {} : end.outputs
+  return { values: end.outputs === undefined ? {} : end.outputs, applied }
 }
 
 async function publish(requested, values) {
@@ -152,11 +153,24 @@ async function publish(requested, values) {
 }
 
 try {
-  const { args, outputs, fix } = await inputs(process.env)
-  await publish(outputs, await run(args, fix))
+  const token = process.env['INPUT_FIX-TOKEN']
+  for (const [key, value] of Object.entries(process.env)) {
+    if (['INPUT_FIX-TOKEN', 'GITHUB_TOKEN', 'GH_TOKEN'].includes(key) || (token && value === token)) delete process.env[key]
+  }
+  const { args, outputs, fix } = await inputs(process.env, token)
+  const { values, applied } = await run(args, fix)
+  await publish(outputs, values)
+  if (object(fix)) {
+    const url = await publishFix(fix, applied)
+    if (url) {
+      console.log('::warning::Nimba committed the validated fix to the PR branch. Review ' + url)
+      summary.push('**Automatic fix** · [Review the commit on PR #' + fix.number + '](' + url + ')')
+    }
+  }
 } catch (error) {
   report.close()
-  console.error('::error::' + (error instanceof InputError ? error.message : 'Nimba failed or returned invalid outputs.'))
+  if (error instanceof FixError) report.errors.add(error.message)
+  console.error('::error::' + (error instanceof InputError || error instanceof FixError ? error.message : 'Nimba failed or returned invalid outputs.'))
   process.exitCode = 1
 } finally {
   const markdown = report.finish(!process.exitCode, end, summary)

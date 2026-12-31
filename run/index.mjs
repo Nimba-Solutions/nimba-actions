@@ -1,5 +1,5 @@
 // GitHub uppercases action input names but preserves their hyphens.
-for (const name of ['FLOW', 'CAPTURE-FAILURE', 'FIX', 'TASK', 'ORG', 'PACKAGE-HUB-ID', 'DELETE-ORG', 'OPTIONS', 'OUTPUTS']) {
+for (const name of ['FLOW', 'CAPTURE-FAILURE', 'FIX', 'INLINE-PR', 'TASK', 'ORG', 'PACKAGE-HUB-ID', 'DELETE-ORG', 'OPTIONS', 'OUTPUTS']) {
   const input = 'INPUT_' + name
   const setting = 'NIMBA_' + name.replaceAll('-', '_')
   if (process.env[input] === undefined) delete process.env[setting]

@@ -226,15 +226,13 @@ The `run` action accepts either a flow or a task. Pass overrides as a JSON objec
 
 ### Automatic fixes during a run
 
-With Nimba CLI `0.1.0-beta.12` or later, `run@v0.14.0` uses the `fix` setting in `nimba.yml` for local runs and manual runs on the default branch. GitHub Actions requires a clean checkout of the dispatched commit. Supply model credentials only to that trusted step.
+With Nimba CLI `0.1.0-beta.12` and `feature.yml@v0.14.0`, add `fix: true` to the default branch’s `nimba.yml`. The feature caller needs `contents: write`, `actions: read`, `pull-requests: read` and `writer-prs: true`. Leave `capture-failure` off. Allow `synchronize` events from `github-actions[bot]` so the next run can validate the new commit.
 
-Set `fix: true` in `nimba.yml` to allow automatic fixes. Put optional settings such as `max_attempts`, `model`, `apply`, `diagnose` and `propose` under `fix_options`.
+The source job can fix a missing identifier when a writer opens a same-repository PR that changes only existing Apex implementation classes in `force-app/main/default/classes`. The runner downloads a local model on the first diagnosis request. Nimba retries deployment in the same scratch org and continues the flow. After validation passes, the action checks the PR revision and file contents again, commits the fix and links to it in the summary. A failed write fails the job.
 
-To override the project for one run, set `fix: true` or `fix: false` under `with`. The action passes `--fix` or `--no-fix` to the CLI. Setting `NIMBA_AI_MODE=off` disables fixes even on trusted runs.
+GitHub can require approval to run validation on a commit from the repository token. Bot runs validate the new revision with automatic fixes disabled. Package jobs, fork PRs, protected head branches and runs requesting outputs cannot publish fixes.
 
-The action disables recovery for PRs, package operations and runs that request `outputs` or set `capture-failure: true`. It rejects requests to enable recovery in those contexts.
-
-The log shows recovery stages and attempt numbers. A successful retry can include edits in the runner’s working tree. The action never commits them. Use `heal.yml` for PR corrections that need a commit and a fresh validation run.
+For local runs, the `run` action accepts a boolean `fix` input to override the project setting. Local fixes stay unstaged.
 
 ## Tests
 
