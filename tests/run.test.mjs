@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -55,16 +55,6 @@ function run(inputs, env = {}, entry = '../src/run.mjs') {
   try {
     const file = join(cwd, 'outputs')
     writeFileSync(file, '')
-    if (env.GITHUB_EVENT_NAME === 'workflow_dispatch') {
-      const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim()
-      git('init', '-q')
-      git('add', 'outputs')
-      git('-c', 'user.name=Example', '-c', 'user.email=user@example.com', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'Example')
-      const event = join(cwd, '.git', 'event.json')
-      writeFileSync(event, JSON.stringify({ repository: { default_branch: 'main', full_name: 'owner/sample' } }))
-      if (env.DIRTY) writeFileSync(join(cwd, 'untrusted'), '')
-      env = { GITHUB_EVENT_PATH: event, GITHUB_SHA: git('rev-parse', 'HEAD'), ...env }
-    }
     const result = spawnSync(process.execPath, [join(import.meta.dirname, entry)], {
       cwd, encoding: 'utf8', env: {
         PATH: process.env.PATH, SystemRoot: process.env.SystemRoot ?? '', GITHUB_OUTPUT: file, GITHUB_STEP_SUMMARY: join(cwd, 'summary'),
@@ -95,14 +85,12 @@ else {
   const dispatch = { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'workflow_dispatch',
     GITHUB_REPOSITORY: 'owner/sample', GITHUB_REF: 'refs/heads/main' }
   const model = { NIMBA_AI_KEY: 'private-value', OPENAI_API_KEY: 'private-value', NIMBA_FIX_TRUSTED: 'stale' }
-  test('trusted runs leave recovery to nimba.yml when fix is omitted', () => {
-    for (const context of [{}, dispatch]) {
-      const result = run({ INPUT_TASK: 'deploy' }, {
-        ...context, ...model, CHECK_MODEL: 'on', EXPECT_TRUSTED: 'true', RECOVERY: 'true',
-      }, '../run/index.mjs')
-      assert.equal(result.status, 0, result.log)
-      assert.deepEqual(result.args, ['task', 'run', 'deploy', '--json', '--no-prompt'])
-    }
+  test('local runs leave recovery to nimba.yml when fix is omitted', () => {
+    const result = run({ INPUT_TASK: 'deploy' }, {
+      ...model, CHECK_MODEL: 'on', EXPECT_TRUSTED: 'true', RECOVERY: 'true',
+    }, '../run/index.mjs')
+    assert.equal(result.status, 0, result.log)
+    assert.deepEqual(result.args, ['task', 'run', 'deploy', '--json', '--no-prompt'])
   })
 
   test('trusted runs honor overrides and remove the inherited trust marker', () => {
@@ -128,15 +116,13 @@ else {
   })
 
   test('recovery reports only trusted labels, step numbers and attempts', () => {
-    for (const context of [{}, dispatch]) {
-      const result = run({ INPUT_FLOW: 'custom_validation', INPUT_FIX: 'true' }, {
-        ...context, CHECK_MODEL: 'on', NIMBA_AI_KEY: 'private-value', RECOVERY: 'true',
-      }, '../run/index.mjs')
-      assert.equal(result.status, 0, result.log)
-      assert.deepEqual(result.args, ['flow', 'run', 'custom_validation', '--json', '--no-prompt', '--fix'])
-      assert.match(stripVTControlCharacters(result.log), /Recovery · Step 1\/2 · Attempt 1 +Retrying task/)
-      assert.match(result.summary, /Attempt 1 · Applied correction to the working tree/)
-    }
+    const result = run({ INPUT_FLOW: 'custom_validation', INPUT_FIX: 'true' }, {
+      CHECK_MODEL: 'on', NIMBA_AI_KEY: 'private-value', RECOVERY: 'true',
+    }, '../run/index.mjs')
+    assert.equal(result.status, 0, result.log)
+    assert.deepEqual(result.args, ['flow', 'run', 'custom_validation', '--json', '--no-prompt', '--fix'])
+    assert.match(stripVTControlCharacters(result.log), /Recovery · Step 1\/2 · Attempt 1 +Retrying task/)
+    assert.match(result.summary, /Attempt 1 · Applied correction to the working tree/)
   })
 
   test('ordinary PR runs disable recovery and reject unexpected repairs even on CLI success', () => {
@@ -152,7 +138,7 @@ else {
   test('recovery fails closed before CLI execution outside a trusted checkout or for package operations', () => {
     for (const env of [
       ...['pull_request', 'pull_request_target', 'workflow_run', 'push'].map(GITHUB_EVENT_NAME => ({ ...dispatch, GITHUB_EVENT_NAME })),
-      { ...dispatch, GITHUB_SHA: '0'.repeat(40) }, { ...dispatch, DIRTY: 'yes' }, { ...dispatch, GITHUB_REF: 'refs/heads/test' },
+      dispatch,
       { NIMBA_FIX: 'yes' }, { NIMBA_TASK: 'promote_package_version' }, { NIMBA_TASK: 'create_package_version' },
       { NIMBA_FIX: 'repair' }, { NIMBA_FIX: 'analyze' },
       ...['ci_build_unlocked', 'ci_build_unlocked_feature', 'ci_promote_unlocked', 'ci_test_package']
@@ -167,7 +153,7 @@ else {
   test('restricted contexts ignore YAML, strip credentials and reject explicit fixes', () => {
     for (const context of [
       { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'pull_request' },
-      { ...dispatch, DIRTY: 'yes' }, { INPUT_FLOW: 'ci_build_unlocked' }, { 'INPUT_CAPTURE-FAILURE': 'true' },
+      dispatch, { INPUT_FLOW: 'ci_build_unlocked' }, { 'INPUT_CAPTURE-FAILURE': 'true' },
     ]) {
       for (const fix of ['', 'false']) {
         const result = run({ INPUT_FLOW: 'ci_validate_source', INPUT_FIX: fix },

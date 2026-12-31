@@ -1,6 +1,12 @@
 name: Run Nimba
 description: Run one Nimba flow or task after setup.
 inputs:
+  inline-pr:
+    description: Allow the feature workflow to verify and commit Apex fixes after successful source validation.
+    default: 'false'
+  fix-token:
+    description: Token with pull request read access and contents write access for the verified PR branch.
+    default: ''
   fix:
     description: Set true to allow automatic fixes or false to disable them. Omit to use nimba.yml on trusted runs. Package operations, outputs and failure capture disable fixes.
   capture-failure:

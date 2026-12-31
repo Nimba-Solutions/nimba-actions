@@ -1,0 +1,134 @@
+import assert from 'node:assert/strict'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { test } from 'node:test'
+
+const path = 'force-app/main/default/classes/Example.cls'
+const fixed = 'public class Example { Integer count = 1; }\n'
+const digest = createHash('sha256').update(fixed).digest('hex')
+const repo = 'owner/project'
+const oid = 'a'.repeat(40)
+const token = 'private-value'
+const scenario = process.env.PR_TEST
+
+function mockGithub() {
+  const pr = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH)).pull_request
+  globalThis.fetch = async (url, options) => {
+    assert.equal(options.headers.Authorization, 'Bearer ' + token)
+    assert.equal(options.redirect, 'error')
+    const response = data => ({ ok: true, json: async () => data })
+    if (url === 'https://api.github.com/graphql') {
+      const request = JSON.parse(options.body)
+      writeFileSync('.git/mutation', JSON.stringify(request.variables.input))
+      if (scenario === 'denied') return response({ errors: [{ message: token }] })
+      return response({ data: { createCommitOnBranch: { commit: { oid } } } })
+    }
+    const endpoint = 'https://api.github.com/repos/' + repo + '/'
+    if (url === endpoint + 'pulls/9') {
+      if (scenario === 'stale' && existsSync('.git/started')) pr.head.sha = oid
+      return response(pr)
+    }
+    if (url === endpoint + 'branches/feature%2Fexample') {
+      return response({ protected: scenario === 'protected', commit: { sha: pr.head.sha } })
+    }
+    if (url === endpoint + 'collaborators/alice/permission') return response({ permission: scenario === 'reader' ? 'read' : 'write' })
+    throw new Error('Unexpected GitHub request')
+  }
+}
+
+function mockCli() {
+  writeFileSync('.git/started', 'yes')
+  assert.ok(!Object.values(process.env).includes(token))
+  const event = row => console.log(JSON.stringify(row))
+  if (scenario === 'mixed') {
+    assert.equal(process.env.NIMBA_FIX_TRUSTED, undefined)
+    assert.equal(process.env.NIMBA_AI_MODE, 'off')
+  } else {
+    assert.equal(process.env.NIMBA_FIX_TRUSTED, 'true')
+    assert.equal(process.env.NIMBA_AI_MODEL, 'qwen3-4b')
+    assert.ok(!process.argv.includes('--fix'))
+    if (scenario !== 'clean') {
+      writeFileSync(path, scenario === 'tampered' ? fixed + '// other change' : fixed.replaceAll('\n', '\r\n'))
+      if (scenario === 'extra') writeFileSync('unrelated', 'unrelated')
+      const file = scenario === 'traversal' ? '../' + path : path
+      if (scenario !== 'unreported') event({ event: 'recovery', phase: 'applied', attempt: 1, path: '2',
+        files: [file], blobs: scenario === 'missing' ? undefined : { [file]: digest } })
+    }
+  }
+  event({ event: 'run.end', name: 'ci_validate_source', success: scenario !== 'failed' })
+  if (scenario === 'late') process.exitCode = 1
+}
+
+function fixture(cwd, name) {
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=Example', '-c', 'user.email=example@example.org',
+    '-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false', ...args], { cwd, encoding: 'utf8', stdio: 'pipe' }).trim()
+  git('init', '-q')
+  mkdirSync(join(cwd, dirname(path)), { recursive: true })
+  writeFileSync(join(cwd, path), 'public class Example {}\n')
+  git('add', path)
+  git('commit', '-qm', 'Base')
+  const base = git('rev-parse', 'HEAD')
+  writeFileSync(join(cwd, path), 'public class Example { Integer count = missing; }\n')
+  if (name === 'mixed') writeFileSync(join(cwd, 'unrelated'), 'unrelated')
+  git('add', '.')
+  git('commit', '-qm', 'Feature')
+  const head = git('rev-parse', 'HEAD')
+  const merge = git('commit-tree', 'HEAD^{tree}', '-p', base, '-p', head, '-m', 'Test merge')
+  git('checkout', '-q', '--detach', merge)
+  const user = { login: 'alice', type: 'User' }
+  const repository = { full_name: repo, default_branch: 'main' }
+  const pr = { user, number: 9, state: 'open', merge_commit_sha: merge,
+    head: { repo: name === 'fork' ? { full_name: 'other/project' } : repository, ref: 'feature/example', sha: head },
+    base: { repo: repository, ref: 'main', sha: name === 'parents' ? oid : base } }
+  const sender = name === 'bot' ? { type: 'Bot', login: 'actor[bot]' } : user
+  writeFileSync(join(cwd, '.git/event'), JSON.stringify({ action: 'synchronize', sender, repository, number: 9, pull_request: pr }))
+  if (name === 'dirty') writeFileSync(join(cwd, 'dirty'), 'dirty')
+  const ref = 'refs/pull/9/merge'
+  const env = {
+    PATH: process.env.PATH, SystemRoot: process.env.SystemRoot ?? '', PR_TEST: name,
+    GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'pull_request', GITHUB_REPOSITORY: repo, GITHUB_RUN_ID: '123',
+    GITHUB_SHA: merge, GITHUB_REF: ref, GITHUB_EVENT_PATH: join(cwd, '.git/event'),
+    GITHUB_WORKFLOW_REF: repo + '/.github/workflows/' + (name === 'caller' ? 'other' : 'nimba-feature') + '.yml@' + ref,
+    GITHUB_ACTOR: sender.login, GITHUB_TRIGGERING_ACTOR: sender.login, GITHUB_STEP_SUMMARY: join(cwd, '.git/summary'),
+    GITHUB_TOKEN: token, GH_TOKEN: token, 'INPUT_FIX-TOKEN': name === 'no-token' ? '' : token,
+    'INPUT_INLINE-PR': 'true', INPUT_FLOW: 'ci_validate_source', INPUT_ORG: 'feature', NIMBA_CLI: import.meta.filename,
+  }
+  const result = spawnSync(process.execPath, ['--import', import.meta.url, join(import.meta.dirname, '../run/index.mjs')],
+    { cwd, env, encoding: 'utf8' })
+  const log = result.stdout + result.stderr
+  const summary = readFileSync(env.GITHUB_STEP_SUMMARY, 'utf8')
+  assert.doesNotMatch(log + summary, /private-value/)
+  const mutation = join(cwd, '.git/mutation')
+  return { head, status: result.status, log, summary, started: existsSync(join(cwd, '.git/started')),
+    input: existsSync(mutation) && JSON.parse(readFileSync(mutation)) }
+}
+
+if (scenario) {
+  if (process.argv[1] === import.meta.filename) mockCli()
+  else mockGithub()
+} else {
+  for (const name of ['success', 'clean', 'mixed', 'reader', 'bot', 'fork', 'dirty', 'parents', 'caller',
+    'protected', 'no-token', 'stale', 'denied', 'failed', 'late', 'traversal', 'missing', 'extra', 'tampered', 'unreported']) {
+    test('inline PR fix · ' + name, t => {
+      const cwd = mkdtempSync(join(tmpdir(), 'nimba-pr-'))
+      t.after(() => rmSync(cwd, { recursive: true, force: true }))
+      const { head, status, log, summary, started, input } = fixture(cwd, name)
+      assert.equal(status, ['success', 'clean', 'mixed'].includes(name) ? 0 : 1, log)
+      assert.equal(started, !['reader', 'bot', 'fork', 'dirty', 'parents', 'caller', 'protected', 'no-token'].includes(name), log)
+      if (name === 'success' || name === 'denied') {
+        assert.deepEqual(input, {
+          expectedHeadOid: head, branch: { repositoryNameWithOwner: repo, branchName: 'feature/example' },
+          fileChanges: { additions: [{ path, contents: Buffer.from(fixed).toString('base64') }] },
+          message: { headline: 'Fix Apex after source validation', body: 'nimba-fix: 123 (PR #9)' },
+        })
+        if (name === 'success') {
+          assert.match(log, /::warning::/)
+          assert.ok(summary.includes('https://github.com/' + repo + '/commit/' + oid))
+        } else assert.match(summary, /Could not confirm the fix commit/)
+      } else assert.equal(input, false)
+    })
+  }
+}

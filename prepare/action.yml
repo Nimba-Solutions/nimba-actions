@@ -57,7 +57,7 @@ runs:
           if [[ "${WRITER_PR:-false}" == true ]]; then
             writers=("$AUTHOR")
             if [[ "$ACTOR" == *'[bot]' ]]; then
-              [[ "${APP_SYNC:-false}" == true && "$ACTOR" == "${NIMBA_REPAIR_BOT:-}" ]] || exit 1
+              [[ "${APP_SYNC:-false}" == true && ( "$ACTOR" == "${NIMBA_REPAIR_BOT:-}" || "$ACTOR" == 'github-actions[bot]' ) ]] || exit 1
               /usr/bin/python3 -B "$GITHUB_ACTION_PATH/../src/verify_repair.py"
             else
               writers+=("$ACTOR")

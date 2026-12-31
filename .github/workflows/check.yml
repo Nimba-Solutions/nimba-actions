@@ -21,4 +21,5 @@ jobs:
         with:
           flow: ci_validate_source
       - run: /usr/bin/python3 -B tests/recovery.py
+      - run: /usr/bin/python3 -B tests/inline_model.py
       - run: /usr/bin/python3 tests/workflows.py
