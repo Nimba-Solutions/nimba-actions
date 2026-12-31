@@ -30,6 +30,12 @@ inputs:
     description: JSON object mapping output names to step paths and fields in a flow. Requesting outputs disables recovery.
     default: '{}'
 outputs:
+  publication-failed:
+    description: True if the source flow passed but the fix could not be verified or committed.
+  fixed-sha:
+    description: Commit SHA of the automatic fix from PR source validation, if published.
+  apex-passed:
+    description: Number of passing Apex tests reported by PR source validation, when available.
   version-id:
     description: Subscriber package version ID.
   version-number:

@@ -61,6 +61,11 @@ function mockCli() {
         files: [file], blobs: scenario === 'missing' ? undefined : { [file]: digest } })
     }
   }
+  if (scenario === 'success') {
+    event({ event: 'step.start', path: '4', name: 'run_tests' })
+    event({ event: 'message', path: '4', message: '1 test passed.' })
+    event({ event: 'step.end', path: '4', name: 'run_tests', status: 'done' })
+  }
   event({ event: 'run.end', name: 'ci_validate_source', success: scenario !== 'failed' })
   if (scenario === 'late') process.exitCode = 1
 }
@@ -96,6 +101,7 @@ function fixture(cwd, name) {
     GITHUB_SHA: merge, GITHUB_REF: ref, GITHUB_EVENT_PATH: join(cwd, '.git/event'),
     GITHUB_WORKFLOW_REF: repo + '/.github/workflows/' + (name === 'caller' ? 'other' : 'nimba-feature') + '.yml@' + ref,
     GITHUB_ACTOR: sender.login, GITHUB_TRIGGERING_ACTOR: sender.login, GITHUB_STEP_SUMMARY: join(cwd, '.git/summary'),
+    GITHUB_OUTPUT: join(cwd, '.git/output'),
     GITHUB_TOKEN: token, GH_TOKEN: token, 'INPUT_FIX-TOKEN': name === 'no-token' ? '' : token,
     'INPUT_INLINE-PR': 'true', INPUT_FLOW: 'ci_validate_source', INPUT_ORG: 'feature', NIMBA_CLI: import.meta.filename,
   }
@@ -105,7 +111,8 @@ function fixture(cwd, name) {
   const summary = readFileSync(env.GITHUB_STEP_SUMMARY, 'utf8')
   assert.doesNotMatch(log + summary, /private-value/)
   const mutation = join(cwd, '.git/mutation')
-  return { head, status: result.status, log, summary, started: existsSync(join(cwd, '.git/started')),
+  const output = existsSync(env.GITHUB_OUTPUT) ? readFileSync(env.GITHUB_OUTPUT, 'utf8') : ''
+  return { head, status: result.status, log, summary, output, started: existsSync(join(cwd, '.git/started')),
     input: existsSync(mutation) && JSON.parse(readFileSync(mutation)) }
 }
 
@@ -118,8 +125,11 @@ if (scenario) {
     test('inline PR fix · ' + name, t => {
       const cwd = mkdtempSync(join(tmpdir(), 'nimba-pr-'))
       t.after(() => rmSync(cwd, { recursive: true, force: true }))
-      const { head, status, log, summary, started, input } = fixture(cwd, name)
+      const { head, status, log, summary, output, started, input } = fixture(cwd, name)
       assert.equal(status, ['success', 'clean', 'mixed'].includes(name) ? 0 : 1, log)
+      assert.equal(output, name === 'success' ? 'fixed-sha=' + oid + '\napex-passed=1\n'
+        : status === 0 ? 'fixed-sha=\napex-passed=\n'
+        : summary.includes('❌ Fix publication failed') ? 'publication-failed=true\n' : '')
       assert.equal(started, !['reader', 'bot', 'fork', 'dirty', 'parents', 'caller', 'protected', 'no-token'].includes(name), log)
       if (name === 'success' || name === 'denied') {
         assert.deepEqual(input, {
@@ -128,9 +138,18 @@ if (scenario) {
           message: { headline: 'Fix Apex after source validation', body: 'nimba-fix: 123 (PR #9)' },
         })
         if (name === 'success') {
-          assert.match(log, /::warning::/)
-          assert.ok(summary.includes('https://github.com/' + repo + '/commit/' + oid))
-        } else assert.match(summary, /Could not confirm the fix commit/)
+          assert.match(log, /::warning::Fixed automatically/)
+          assert.match(summary, /^### ⚠️ Fixed automatically · PR #9/)
+          assert.doesNotMatch(summary, /✅|Source validation passed/)
+          for (const text of [log, summary]) {
+            for (const sha of [head, oid]) assert.ok(text.includes('https://github.com/' + repo + '/commit/' + sha))
+            assert.match(text, /Review the Apex changes.*wait for .*fresh validation.*approval from a repository writer/)
+          }
+        } else {
+          assert.match(summary, /^### ❌ Fix publication failed/)
+          assert.match(summary, /Could not confirm the fix commit/)
+          assert.doesNotMatch(summary, /Fixed automatically|Source validation failed/)
+        }
       } else assert.equal(input, false)
     })
   }

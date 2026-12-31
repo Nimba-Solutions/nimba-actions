@@ -164,14 +164,21 @@ try {
   await publish(outputs, values)
   if (object(fix)) {
     const url = await publishFix(fix, applied)
-    if (url) {
-      console.log('::warning::Nimba committed the validated fix to the PR branch. Review ' + url)
-      summary.push('**Automatic fix** · [Review the commit on PR #' + fix.number + '](' + url + ')')
-    }
+    if (url) report.fixed(fix, url)
+  }
+  if (process.env.GITHUB_ACTIONS === 'true' && process.env.GITHUB_EVENT_NAME === 'pull_request' &&
+      args[1] === 'flow' && args[3] === sourceFlow) {
+    await appendFile(process.env.GITHUB_OUTPUT, 'fixed-sha=' + (report.fix?.sha ?? '') + '\napex-passed=' + report.apexPassed + '\n')
   }
 } catch (error) {
   report.close()
-  if (error instanceof FixError) report.errors.add(error.message)
+  if (error instanceof FixError) {
+    report.publicationFailed = end?.success === true
+    if (report.publicationFailed && process.env.GITHUB_OUTPUT) {
+      await appendFile(process.env.GITHUB_OUTPUT, 'publication-failed=true\n')
+    }
+    report.errors.add(error.message)
+  }
   console.error('::error::' + (error instanceof InputError || error instanceof FixError ? error.message : 'Nimba failed or returned invalid outputs.'))
   process.exitCode = 1
 } finally {

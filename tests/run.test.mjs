@@ -178,6 +178,15 @@ else {
     ])
     assert.equal(result.output, `version-id=${version}\nversion-number=1.4.0.2\npackage-id=${values['package-id']}\ndependencies=${JSON.stringify(values.dependencies)}\n`)
   })
+  test('only GitHub PR source validation publishes the Apex count and fix SHA', () => {
+    const inputs = { NIMBA_CLI: join(import.meta.dirname, 'sample.mjs'), NIMBA_FLOW: 'ci_validate_source' }
+    const pr = { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'pull_request' }
+    assert.equal(run(inputs, pr).output, 'fixed-sha=\napex-passed=147\n')
+    assert.equal(run(inputs).output, '')
+    assert.equal(run(inputs, dispatch).output, '')
+    assert.equal(run({ ...inputs, NIMBA_FLOW: 'ci_test_package' }, pr).output, '')
+  })
+
   test('renders grouped logs and a hierarchical summary without raw messages or org identity', () => {
     const inputs = { NIMBA_CLI: join(import.meta.dirname, 'sample.mjs'), NIMBA_FLOW: 'ci_validate_source' }
     const ok = run(inputs, { GITHUB_ACTIONS: 'true' })
