@@ -15,7 +15,7 @@ function fixture() {
     GITHUB_EVENT_NAME: 'pull_request', GITHUB_REPOSITORY: repo, GITHUB_SERVER_URL: 'https://github.com',
     GITHUB_RUN_ID: '123', GITHUB_RUN_ATTEMPT: '2', GITHUB_SHA: merge,
     PREPARE: 'success', SCRATCH: 'success', EXECUTE: 'success', CLEANUP: 'success',
-    RESULT: 'success', WRITER_PRS: 'true', TEST_PACKAGE: 'false', BUILD: 'skipped', INSTALL: 'skipped'
+    APEX_PASSED: '147', RESULT: 'success', WRITER_PRS: 'true', TEST_PACKAGE: 'false', BUILD: 'skipped', INSTALL: 'skipped'
   }
   const event = { pull_request: { number: 8, head: revision(head), base: { sha: base, ref: 'main' }, state: 'open' } }
   const live = structuredClone(event.pull_request)
@@ -24,10 +24,23 @@ function fixture() {
   const parents = [{ sha: base }, { sha: head }]
   async function api(path, method, data) {
     if (path === 'pulls/8') return live
+    if (path === 'commits/' + fix) return {
+      sha: fix, author: { login: 'github-actions[bot]' }, parents: [{ sha: head }],
+      commit: { message: 'Fix Apex after source validation\n\nnimba-fix: 123 (PR #8)', verification: { verified: true } },
+      files: [{ filename: 'force-app/main/default/classes/PermissionChecker.cls',
+        patch: '@@ -40,5 +40,5 @@\n context\n more\n context\n- return !assigments.isEmpty();\n+ return !assignments.isEmpty();\n end' }]
+    }
     if (path === 'commits/' + merge) return { parents }
     if (path === 'commits/' + fix + '/status?per_page=100') return { statuses: statuses.filter(s => s.path === 'statuses/' + fix) }
     if (path.startsWith('statuses/') && method === 'POST') return statuses.push({ path, ...data })
     if (path === 'issues/8/comments?per_page=100&page=1') return comments
+    if (data?.body) {
+      const [marker, title, table, ...extra] = data.body.split('\n\n')
+      assert.equal(marker, '<!-- nimba:source-validation -->')
+      assert.match(title, /^### [^\n]+$/)
+      assert.ok(table.split('\n').every(row => row.startsWith('| ') && row.endsWith(' |')))
+      assert.deepEqual(extra, [])
+    }
     if (path === 'issues/8/comments' && method === 'POST') {
       return comments.push({ id: 2, user: { login: 'github-actions[bot]' }, ...data })
     }
@@ -66,9 +79,28 @@ test('the retry leaves the fix pending until a fresh run verifies it and updates
   assert.match(f.statuses[2].target_url, /runs\/124\/attempts\/2$/)
   assert.equal(f.comments.length, 2)
   assert.match(f.comments[1].body, /✅ Nimba automatically fixed a validation failure/)
-  assert.match(f.comments[1].body, /The corrected commit passed a fresh validation run\./)
-  assert.match(f.comments[1].body, /View automatic fix.*View validation run/)
-  assert.doesNotMatch(f.comments[1].body, /Approve workflows|Apex tests|scratch org/)
+  const text = f.comments[1].body
+  assert.ok(text.includes('[Original error](https://github.com/example/project/actions/runs/123)'))
+  assert.ok(text.includes('Undefined identifier `assigments` in [`PermissionChecker.cls:43`]'))
+  assert.ok(text.includes('[Automatic fix](https://github.com/example/project/commit/' + fix + ')'))
+  assert.ok(text.includes('Replaced `assigments` with `assignments`.'))
+  assert.ok(text.includes('[Validation run](https://github.com/example/project/actions/runs/124/attempts/2)'))
+  assert.match(text, /Deployment and 147 Apex tests passed/)
+  assert.equal(text.split('\n\n')[2].split('\n').length, 5)
+  assert.doesNotMatch(text, /Approve workflows|scratch org|isEmpty/)
+})
+
+test('an unavailable diff still shows the fix and the enabled package results', async () => {
+  const f = fixture()
+  f.event.sender = { login: 'github-actions[bot]' }
+  f.event.action = 'synchronize'
+  Object.assign(f.env, { TEST_PACKAGE: 'true', BUILD: 'success', INSTALL: 'success', APEX_PASSED: '' })
+  await f.run((path, ...args) => {
+    if (path === 'commits/' + head) throw new Error('unavailable')
+    return f.api(path, ...args)
+  })
+  assert.match(f.comments[1].body, /Package build, installation and tests passed/)
+  assert.doesNotMatch(f.comments[1].body, /Apex tests|undefined tests|unavailable/)
 })
 
 test('a clean package run includes all enabled jobs', async () => {
@@ -77,7 +109,8 @@ test('a clean package run includes all enabled jobs', async () => {
   await f.run()
   assert.equal(f.statuses[0].state, 'success')
   assert.match(f.comments[1].body, /✅ Nimba · Feature validation passed/)
-  assert.doesNotMatch(f.comments[1].body, /automatic fix|Apex tests/i)
+  assert.match(f.comments[1].body, /147 Apex tests passed/)
+  assert.doesNotMatch(f.comments[1].body, /automatic fix/i)
 })
 
 for (const [build, install, match] of [

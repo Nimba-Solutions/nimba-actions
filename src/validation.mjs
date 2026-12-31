@@ -1,52 +1,28 @@
+import { fixSummary, validationSummary } from './fix-summary.mjs'
+
 const context = 'Nimba / Validated revision'
 const marker = '<!-- nimba:source-validation -->'
 const sha = /^[a-f0-9]{40}$/
 
-function result(env, fixed, verifiedBot, commit) {
-  const cleanup = env.CLEANUP === 'failure'
-    ? 'A maintainer should check the Dev Hub for an abandoned scratch org.' : ''
-  const review = 'Review the [automatic fix](' + commit + ').'
-  if (fixed) return [
-    'pending', 'Automatic fix committed · waiting for fresh validation',
-    'The original source failed validation. The retry passed with the fix.',
-    review + ' If GitHub shows **Approve workflows**, a repository writer must approve the run. Wait for the new commit to pass validation.', cleanup
-  ]
-  if (env.RESULT === 'cancelled') return [
-    'error', 'Source validation cancelled', 'A maintainer should rerun validation on the latest commit.', cleanup
-  ]
-  if (env.PREPARE !== 'success') return [
-    'failure', 'Setup failed', 'A maintainer should check PR access, required approvals and Dev Hub sign-in in the setup log.'
-  ]
-  if (env.SCRATCH !== 'success') return [
-    'failure', 'Scratch org creation failed', 'A maintainer should check the scratch definition and Dev Hub limits before rerunning.', cleanup
-  ]
-  if (env.PUBLICATION_FAILED === 'true') return [
-    'failure', 'Fix publication failed',
-    'The retry passed locally on the runner. The PR author should check the branch and run summary before retrying.', cleanup
-  ]
-  if (env.EXECUTE !== 'success') return [
-    'failure', 'Source validation failed',
-    'The PR author should open the run summary, correct deployment or test failures and push an update.', cleanup
-  ]
-  if (cleanup) return ['failure', 'Scratch org cleanup failed', cleanup, 'Rerun validation after cleanup.']
-  if (env.RESULT !== 'success' || env.CLEANUP !== 'success') return [
-    'error', 'Source validation incomplete', 'A maintainer should check the run and retry validation.'
-  ]
+function result(env, fixed, verifiedBot) {
+  if (fixed) return ['pending', 'Automatic fix committed']
+  if (env.RESULT === 'cancelled') return ['error', 'Source validation cancelled']
+  if (env.PREPARE !== 'success') return ['failure', 'Setup failed']
+  if (env.SCRATCH !== 'success') return ['failure', 'Scratch org creation failed']
+  if (env.PUBLICATION_FAILED === 'true') return ['failure', 'Fix publication failed']
+  if (env.EXECUTE !== 'success') return ['failure', 'Source validation failed']
+  if (env.CLEANUP === 'failure') return ['failure', 'Scratch org cleanup failed']
+  if (env.RESULT !== 'success' || env.CLEANUP !== 'success') return ['error', 'Source validation incomplete']
   if (env.TEST_PACKAGE === 'true') {
     for (const [outcome, stage] of [[env.BUILD, 'Package build'], [env.INSTALL, 'Package installation and tests']]) {
       if (outcome === 'success') continue
       const reason = outcome === 'failure' ? 'failed' : outcome === 'cancelled' ? 'cancelled' : 'incomplete'
-      return [
-        outcome === 'failure' ? 'failure' : 'error', stage + ' ' + reason,
-        'Open the validation run to check the package job. Resolve the issue and rerun validation.'
-      ]
+      return [outcome === 'failure' ? 'failure' : 'error', stage + ' ' + reason]
     }
   } else if (env.TEST_PACKAGE !== 'false' || env.BUILD !== 'skipped' || env.INSTALL !== 'skipped') {
-    return ['error', 'Package validation incomplete', 'Check the package configuration and rerun validation.']
+    return ['error', 'Package validation incomplete']
   }
-  return verifiedBot
-    ? ['success', 'Nimba automatically fixed a validation failure', 'The corrected commit passed a fresh validation run.']
-    : ['success', 'Feature validation passed']
+  return ['success', verifiedBot ? 'Nimba automatically fixed a validation failure' : 'Feature validation passed']
 }
 
 async function updateComment(request, number, body, current) {
@@ -93,7 +69,7 @@ export async function reportValidation(env, event, request) {
   // The writer guard verifies the signed commit and its parent run before setup.
   const bot = env.WRITER_PRS === 'true' && event.sender?.login === 'github-actions[bot]' &&
     event.action === 'synchronize' && env.PREPARE === 'success'
-  const [state, description, ...notes] = result(env, fixed, bot, commit)
+  const [state, description] = result(env, fixed, bot)
   if (fixed) {
     // The retry passed on a different tree. Record the original result even if the fix has already been tested.
     await request('statuses/' + pr.head.sha, 'POST', {
@@ -113,15 +89,15 @@ export async function reportValidation(env, event, request) {
 
   const icon = { success: '✅', pending: '⚠️', failure: '❌', error: '⏹️' }[state]
   const heading = bot && state === 'success' ? summary : 'Nimba · ' + summary
-  if (summary !== description) notes.unshift('**' + description + '.**')
-  const links = bot && state === 'success'
-    ? '[View automatic fix](' + commit + ') · [View validation run](' + run + ')'
-    : (fixed ? '[Original ' + pr.head.sha.slice(0, 7) + '](' + url + '/commit/' + pr.head.sha + ') → ' : '') +
-      '[' + head.slice(0, 7) + '](' + commit + ') · [View validation run](' + run + ') · [All checks](' + checks + ')'
-  const body = [marker, '### ' + icon + ' ' + heading, ...notes, links].filter(Boolean).join('\n\n')
+  const details = bot || fixed
+    ? await fixSummary(env, pr, request, url, head, run, state, description)
+    : validationSummary(env, state, description, commit, run, checks)
+  const markdown = '### ' + icon + ' ' + heading + '\n\n' + details
+  const body = marker + '\n\n' + markdown
   try {
     await updateComment(request, pr.number, body, current)
   } catch {
     console.log('::warning::The commit status was recorded. Nimba could not update the PR comment. Check pull-requests: write.')
   }
+  return markdown
 }

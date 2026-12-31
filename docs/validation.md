@@ -9,7 +9,7 @@ Nimba posts the fix notice as soon as the source job publishes a correction and 
 | What you see | What to do |
 | --- | --- |
 | ⚠️ Automatic fix committed | Review the linked Apex diff. If GitHub shows **Approve workflows**, a writer must approve the run. This allows CI to start. Code review is separate. |
-| ✅ Nimba automatically fixed a validation failure | The corrected commit passed a fresh validation run. Review the fix before merging. |
+| ✅ Nimba automatically fixed a validation failure | The correction passed every enabled job in the feature workflow. |
 | ✅ Nimba · Feature validation passed | Check any remaining reviews and other workflows. |
 | ❌ Nimba · Feature validation failed | Open the run summary. The author should correct source or test failures. If the fix could not be published, check the branch before retrying. |
 | Package build, installation or tests failed or did not finish | Open the package job in the linked run, resolve the issue and rerun validation. |
