@@ -196,7 +196,7 @@ When Salesforce identifies a missing variable and its line, Nimba commits only a
 
 A successful repair means the app committed a correction. Check the **feature workflow** on the latest PR commit for the validation result. GitHub runs the same PR checks after each repair.
 
-Set `max_attempts` to a positive integer on the default branch. The default is three. Each eligible deployment failure can start a separate GitHub run until the project reaches its budget. Each attempt consumes runner time and a fresh scratch org. GitHub and Salesforce quotas still apply. A stale revision, missing patch or failed cleanup stops the run. Review every commit, including failed attempts. Nimba never approves or merges the PR. Require an approving review on the default branch and dismiss stale approvals when new commits arrive.
+Set `max_attempts` to a positive integer on the default branch. The default is three. Each eligible deployment failure can start a separate GitHub run until the project reaches its budget. Each attempt consumes runner time and a fresh scratch org. GitHub and Salesforce quotas still apply. A stale revision or failed cleanup stops the run. If diagnosis produces no patch, the workflow skips the upload and commit. Review every commit, including failed attempts. Nimba never approves or merges the PR. Require an approving review on the default branch and dismiss stale approvals when new commits arrive.
 
 The commit trailer `nimba-recovery: 52626901668 (attempt 1/3)` identifies the GitHub run and the first of up to three attempts.
 
@@ -223,5 +223,9 @@ Trigger the beta caller on pushes to the default branch. To publish installation
 Use `prepare` to check the event and target, install the tools, sign in to the Dev Hub and check out the selected commit. For custom setup, you can call `setup` and `auth` separately. Each action documents its inputs in `action.yml`.
 
 The `run` action accepts either a flow or a task. Pass overrides as a JSON object in `options`. For package flows, `outputs` maps each requested output to a step field, for example `{"version-id":"1.subscriber_package_version_id"}`. The action validates requested outputs before publishing them. Task data and raw CLI logs stay out of GitHub summaries.
+
+For a manual run on the default branch, set `heal: true` on the `run` action to pass `--heal` to a compatible CLI. Use a clean checkout of the dispatched commit. Configure the model only on that trusted step. Keep model credentials out of PR workflows. Package operations and `capture-failure` cannot use this option.
+
+The log shows recovery stages and attempt numbers. A successful retry can include edits in the runner’s working tree. The action never commits them. Use `heal.yml` for PR corrections that need a commit and a fresh validation run.
 
 Run `npm test` for the action tests. Run `python3 tests/workflows.py` with PyYAML, Bash and jq to exercise the workflow checks without Salesforce credentials.
