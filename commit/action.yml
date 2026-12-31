@@ -1,6 +1,18 @@
 name: Commit a verified Apex repair
 description: Rebuild trusted inputs and apply the proposed diff to the original head.
 inputs:
+  provider:
+    description: Provider used for diagnosis.
+    default: ''
+  model:
+    description: Model used for diagnosis.
+    default: ''
+  endpoint:
+    description: Base URL for an OpenAI-compatible model.
+    default: ''
+  key:
+    description: API key for a hosted model.
+    default: ''
   fix-commit-instructions:
     description: Override the project instructions for drafting automatic fix commit subjects.
     default: ''
@@ -23,7 +35,7 @@ runs:
   using: composite
   steps:
     - name: Install the pinned CLI
-      uses: Nimba-Solutions/nimba-actions/setup@v0.3.0
+      uses: Nimba-Solutions/nimba-actions/setup@v0.18.0
       with:
         runtime-token: ${{ inputs.runtime-token }}
         version: ${{ inputs.version }}
@@ -56,6 +68,10 @@ runs:
         GH_TOKEN: ${{ github.token }}
         NIMBA_APP_TOKEN: ${{ steps.app.outputs.token }}
         NIMBA_REPAIR_BOT: ${{ inputs.bot }}
+        NIMBA_AI_PROVIDER: ${{ inputs.provider }}
+        NIMBA_AI_MODEL: ${{ inputs.model }}
+        NIMBA_AI_ENDPOINT: ${{ inputs.endpoint }}
+        NIMBA_AI_KEY: ${{ inputs.provider != 'local' && inputs.key || '' }}
         FIX_COMMIT_INSTRUCTIONS: ${{ inputs.fix-commit-instructions }}
         APP_SLUG: ${{ steps.app.outputs.app-slug }}
         RECOVERY_DIR: ${{ steps.verify.outputs.dir }}

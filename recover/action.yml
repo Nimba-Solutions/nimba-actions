@@ -15,9 +15,9 @@ inputs:
     required: false
   provider:
     description: Choose local, openai, anthropic or openai-compatible.
-    default: local
+    default: ''
   model:
-    description: Model ID. Defaults to qwen3-4b locally or gpt-4.1-mini for OpenAI.
+    description: Override the project model.
     default: ''
   endpoint:
     description: Custom model endpoint.
@@ -32,7 +32,7 @@ runs:
   using: composite
   steps:
     - name: Install the pinned CLI
-      uses: Nimba-Solutions/nimba-actions/setup@v0.3.0
+      uses: Nimba-Solutions/nimba-actions/setup@v0.18.0
       with:
         runtime-token: ${{ inputs.runtime-token }}
         version: ${{ inputs.version }}

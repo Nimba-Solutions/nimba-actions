@@ -7,7 +7,7 @@ import subprocess
 import urllib.parse
 import urllib.request
 
-from commit_subject import generate
+from bridge import generate
 from source_run import NoRedirect, number, repair_marker, request, require, sha
 
 CLASS = re.compile(r"force-app/main/default/classes/[a-zA-Z][a-zA-Z0-9_]{0,79}\.cls")

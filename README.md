@@ -1,17 +1,17 @@
 # Nimba Actions
 
-Validate Salesforce changes on pull requests, publish tested unlocked betas and promote a specific version after approval. The [four example workflows](examples/) use Nimba Actions `v0.17.2`. Start with feature validation if you only need PR checks.
+Validate Salesforce changes on pull requests, publish tested unlocked betas and promote a specific version after approval. The [four example workflows](examples/) use Nimba Actions `v0.18.0`. Start with feature validation if you only need PR checks.
 
 ## Before the first run
 
 Commit `nimba.yml` and scratch org definitions for `feature` and `release` in your Salesforce repository. The Dev Hub must support scratch orgs. Enable unlocked packaging if you build packages. Allow GitHub Actions to use the shared workflows in `Nimba-Solutions/nimba-actions`.
 
-The CLI release is private. Confirm that your team has read access to `Nimba-Solutions/nimba` before installing these workflows. Under **Settings → Secrets and variables → Actions**, set two repository variables from the [Nimba CLI release](https://github.com/Nimba-Solutions/nimba/releases/tag/v0.1.0-beta.14).
+The CLI release is private. Confirm that your team has read access to `Nimba-Solutions/nimba` before installing these workflows. Under **Settings → Secrets and variables → Actions**, set two repository variables from the [Nimba CLI release](https://github.com/Nimba-Solutions/nimba/releases/tag/v0.1.0-beta.15).
 
 | Variable | Value |
 | --- | --- |
-| `NIMBA_VERSION` | `0.1.0-beta.14` without a leading `v` |
-| `NIMBA_SHA256` | `a5033d5e48bc89b84a124827c960cda0351c584149f428806965c2d2a0756f90` |
+| `NIMBA_VERSION` | `0.1.0-beta.15` without a leading `v` |
+| `NIMBA_SHA256` | `ae16adbf3609d5f4f4ec354c6ef360df827a2e291ea5e4cb75432756ab77a4f7` |
 
 Under **Settings → Environments**, create the environments for the stages you use. Set `NIMBA_HUB_ID` to the Salesforce Dev Hub ID (`00D`) and `NIMBA_PACKAGE_ID` to the 18-character unlocked package ID (`0Ho`) where listed.
 
@@ -45,7 +45,7 @@ Copy the files you need into `.github/workflows/` in your repository. Keep the f
 
 ## Choose what runs
 
-Use the feature caller’s `with` block to set PR policy. Set automatic fixes in the project’s `nimba.yml`. All four switches default to `false`. The [example caller](examples/nimba-feature.yml) opts into writer access and selects package testing by event.
+Use the feature caller’s `with` block to set PR policy. Set automatic fixes and [choose the model](docs/validation.md#choose-a-model) in `nimba.yml`. All four switches default to `false`. The [example caller](examples/nimba-feature.yml) opts into writer access and selects package testing by event.
 
 | Setting | Location | Effect when enabled |
 | --- | --- | --- |

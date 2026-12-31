@@ -40,7 +40,7 @@ jobs:
       dependencies: ${{ steps.build.outputs.dependencies }}
     steps:
       - name: Prepare Nimba and sign in to the Dev Hub
-        uses: Nimba-Solutions/nimba-actions/prepare@v0.17.2
+        uses: Nimba-Solutions/nimba-actions/prepare@v0.18.0
         with:
           operation: beta
           version: ${{ vars.NIMBA_VERSION }}
@@ -50,7 +50,7 @@ jobs:
           hub-id: ${{ vars.NIMBA_HUB_ID }}
       - name: Create the unlocked package version
         id: build
-        uses: Nimba-Solutions/nimba-actions/run@v0.17.2
+        uses: Nimba-Solutions/nimba-actions/run@v0.18.0
         env:
           GITHUB_TOKEN: ${{ github.token }}
         with:
@@ -61,7 +61,7 @@ jobs:
             {"version-id":"1.subscriber_package_version_id","package-id":"1.package_id","version-number":"1.version_number","dependencies":"1.dependencies"}
       - name: Report the release result
         if: failure() || cancelled()
-        uses: Nimba-Solutions/nimba-actions/release-result@v0.17.2
+        uses: Nimba-Solutions/nimba-actions/release-result@v0.18.0
         with:
           stage: beta
           result: ${{ job.status }}
@@ -75,7 +75,7 @@ jobs:
       name: Beta Validation
     steps:
       - name: Prepare Nimba and sign in to the Dev Hub
-        uses: Nimba-Solutions/nimba-actions/prepare@v0.17.2
+        uses: Nimba-Solutions/nimba-actions/prepare@v0.18.0
         with:
           operation: test
           version: ${{ vars.NIMBA_VERSION }}
@@ -89,7 +89,7 @@ jobs:
         id: scratch
         run: node "$NIMBA_CLI" org create release
       - name: Install ${{ needs.build.outputs.version-number }} and run Apex tests
-        uses: Nimba-Solutions/nimba-actions/run@v0.17.2
+        uses: Nimba-Solutions/nimba-actions/run@v0.18.0
         env:
           GITHUB_TOKEN: ${{ github.token }}
         with:
@@ -102,7 +102,7 @@ jobs:
         run: node "$NIMBA_CLI" org delete release
       - name: Report the release result
         if: failure() || cancelled()
-        uses: Nimba-Solutions/nimba-actions/release-result@v0.17.2
+        uses: Nimba-Solutions/nimba-actions/release-result@v0.18.0
         with:
           stage: beta
           result: ${{ job.status }}
@@ -151,7 +151,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Report the release result
         if: failure() || cancelled()
-        uses: Nimba-Solutions/nimba-actions/release-result@v0.17.2
+        uses: Nimba-Solutions/nimba-actions/release-result@v0.18.0
         with:
           stage: beta
           result: ${{ job.status }}

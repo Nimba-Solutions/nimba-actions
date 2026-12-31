@@ -12,7 +12,7 @@ on:
         default: analyze
       provider:
         type: string
-        default: local
+        default: ''
       model:
         type: string
         default: ''
@@ -46,7 +46,7 @@ jobs:
           node-version: '24'
           package-manager-cache: false
       - name: Check the failed run and diagnose it
-        uses: Nimba-Solutions/nimba-actions/recover@v0.11.0
+        uses: Nimba-Solutions/nimba-actions/recover@v0.18.0
         with:
           runtime-token: ${{ secrets.NIMBA_RUNTIME_TOKEN }}
           version: ${{ vars.NIMBA_VERSION }}

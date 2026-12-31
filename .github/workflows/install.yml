@@ -77,7 +77,7 @@ jobs:
           echo "dependencies=$(jq -c .dependencies record/beta.json)" >> "$GITHUB_OUTPUT"
       - name: Report the release result
         if: failure() || cancelled()
-        uses: Nimba-Solutions/nimba-actions/release-result@v0.17.2
+        uses: Nimba-Solutions/nimba-actions/release-result@v0.18.0
         with:
           stage: ${{ inputs.before-promotion && 'stable' || 'beta' }}
           result: ${{ job.status }}
@@ -91,7 +91,7 @@ jobs:
       name: Beta Validation
     steps:
       - name: Prepare Nimba and sign in to the Dev Hub
-        uses: Nimba-Solutions/nimba-actions/prepare@v0.17.2
+        uses: Nimba-Solutions/nimba-actions/prepare@v0.18.0
         with:
           operation: test
           version: ${{ vars.NIMBA_VERSION }}
@@ -105,7 +105,7 @@ jobs:
         id: scratch
         run: node "$NIMBA_CLI" org create release
       - name: Install the package and run Apex tests
-        uses: Nimba-Solutions/nimba-actions/run@v0.17.2
+        uses: Nimba-Solutions/nimba-actions/run@v0.18.0
         env:
           GITHUB_TOKEN: ${{ github.token }}
         with:
@@ -118,7 +118,7 @@ jobs:
         run: node "$NIMBA_CLI" org delete release
       - name: Report the release result
         if: always()
-        uses: Nimba-Solutions/nimba-actions/release-result@v0.17.2
+        uses: Nimba-Solutions/nimba-actions/release-result@v0.18.0
         with:
           stage: ${{ inputs.before-promotion && 'stable' || 'beta' }}
           result: ${{ job.status }}
