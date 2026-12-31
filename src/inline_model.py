@@ -12,6 +12,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import urlsplit
 
 from local_model import local_model
+from proposal import constrain
 
 PATH = "/v1/chat/completions"
 LIMIT = 1024 * 1024
@@ -82,7 +83,7 @@ class Completion(BaseHTTPRequestHandler):
                 or not isinstance(request.get("messages"), list) or not request["messages"]):
             return self.send_error(400)
         try:
-            data = self.server.complete(body)
+            data = self.server.complete(constrain(request, body))
         except Exception:
             self.server.remaining = 0
             return self.send_error(502)

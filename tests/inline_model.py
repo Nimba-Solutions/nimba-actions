@@ -2,6 +2,7 @@
 
 import http.client
 import io
+import json
 import os
 import subprocess
 import sys
@@ -57,6 +58,32 @@ def client(action):
 
 
 class InlineModel(unittest.TestCase):
+    def test_constrain_single_identifier_proposal_without_changing_the_prompt(self):
+        path = "force-app/main/default/classes/Example.cls"
+        excerpt = dict(path=path, originalBlob="b" * 40, firstLine=1, lastLine=2,
+                       text="Integer number = 1;\r\n  return numbre;\r\n")
+        fact = dict(code="DEPLOY_FAILED", id="E1", missingSymbol="numbre", location=dict(path=path, line=2))
+        prompt = dict(context=dict(head="a" * 40, excerpts=[excerpt]), evidence=[fact], diagnosis=dict(evidence=["E1"]))
+
+        def encoded():
+            request = dict(messages=[dict(role="user", content=json.dumps(prompt))])
+            return inline_model.constrain(request, body)
+
+        result = json.loads(encoded())
+        self.assertEqual(json.loads(result["messages"][0]["content"]), prompt)
+        schema = result["response_format"]["schema"]["properties"]
+        self.assertEqual(schema["head"], {"const": "a" * 40})
+        self.assertNotIn("minItems", schema["edits"])
+        props = schema["edits"]["items"]["properties"]
+        self.assertEqual(props["replacement"], {"enum": ["  return number;"]})
+        self.assertEqual(props["firstLine"], {"const": 2})
+        self.assertEqual(props["originalBlob"], {"const": "b" * 40})
+        fact["location"]["line"] = 1
+        self.assertEqual(encoded(), body)
+        fact["location"]["line"] = 2
+        prompt["context"]["excerpts"].append(excerpt)
+        self.assertEqual(encoded(), body)
+
     def test_no_requests_preserve_node_output_and_exit_status(self):
         command = ["node", str(root / "tests/sample.mjs"), "flow", "run", "smoke"]
         direct = subprocess.run(command, capture_output=True, timeout=15)

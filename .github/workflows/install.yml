@@ -1,4 +1,4 @@
-name: Verify and reinstall a tested unlocked beta in a scratch org
+name: Nimba · Beta revalidation
 on:
   workflow_call:
     secrets:
@@ -9,6 +9,10 @@ on:
       VALIDATION_AUTH_URL:
         required: false
     inputs:
+      before-promotion:
+        description: Label this check as stable validation before promotion.
+        type: boolean
+        default: false
       beta-run-id:
         type: string
         required: true
@@ -71,9 +75,15 @@ jobs:
           echo "id=$VERSION" >> "$GITHUB_OUTPUT"
           echo "package=$(jq -r .package record/beta.json)" >> "$GITHUB_OUTPUT"
           echo "dependencies=$(jq -c .dependencies record/beta.json)" >> "$GITHUB_OUTPUT"
+      - name: Report the release result
+        if: failure() || cancelled()
+        uses: Nimba-Solutions/nimba-actions/release-result@v0.17.0
+        with:
+          stage: ${{ inputs.before-promotion && 'stable' || 'beta' }}
+          result: ${{ job.status }}
 
   install:
-    name: Reinstall and test the verified beta
+    name: Reinstall and test beta package
     needs: verify
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -81,7 +91,7 @@ jobs:
       name: Beta Validation
     steps:
       - name: Prepare Nimba and sign in to the Dev Hub
-        uses: Nimba-Solutions/nimba-actions/prepare@v0.3.0
+        uses: Nimba-Solutions/nimba-actions/prepare@v0.17.0
         with:
           operation: test
           version: ${{ vars.NIMBA_VERSION }}
@@ -95,7 +105,7 @@ jobs:
         id: scratch
         run: node "$NIMBA_CLI" org create release
       - name: Install the package and run Apex tests
-        uses: Nimba-Solutions/nimba-actions/run@v0.3.0
+        uses: Nimba-Solutions/nimba-actions/run@v0.17.0
         env:
           GITHUB_TOKEN: ${{ github.token }}
         with:
@@ -106,3 +116,9 @@ jobs:
       - name: Delete the scratch org
         if: always() && steps.scratch.outcome != 'skipped'
         run: node "$NIMBA_CLI" org delete release
+      - name: Report the release result
+        if: always()
+        uses: Nimba-Solutions/nimba-actions/release-result@v0.17.0
+        with:
+          stage: ${{ inputs.before-promotion && 'stable' || 'beta' }}
+          result: ${{ job.status }}

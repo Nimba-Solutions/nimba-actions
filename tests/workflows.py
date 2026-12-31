@@ -61,10 +61,10 @@ for workflow in ("feature", "beta", "install", "promote"):
         for step in job.get("steps", []):
             assert step["name"], (workflow, key)
             check_action(step)
-assert refs == {"v0.3.0", "v0.11.0", "v0.14.0", "v0.16.1"}, refs
+assert refs == {"v0.17.0"}, refs
 for key in ("source", "build", "install"):
     setup = steps("feature", key)[0]
-    assert setup["uses"] == prefix + "prepare@v0.14.0"
+    assert setup["uses"] == prefix + "prepare@v0.17.0"
     assert "repair-sha" not in setup["with"]
 
 
@@ -72,17 +72,26 @@ def check_job(workflow, key, operation, flow, org, environment):
     job = jobs(workflow)[key]
     assert job["environment"] == {"name": environment}
     items = job["steps"]
+    if workflow in ("beta", "install", "promote"):
+        result_step = items.pop()
+        assert result_step["uses"] == prefix + "release-result@v0.17.0"
+        assert result_step["if"] == ("failure() || cancelled()" if workflow == "beta" else "always()")
+        assert result_step["with"]["result"] == "${{ job.status }}"
+        assert result_step["with"]["stage"] == {
+            "beta": "beta", "promote": "promotion",
+            "install": "${{ inputs.before-promotion && 'stable' || 'beta' }}"
+        }[workflow]
     setup, = [s for s in items if s.get("uses", "").startswith(prefix + "prepare@")]
     action, = [s for s in items if s.get("uses", "").startswith(prefix + "run@")]
     assert setup["with"]["operation"] == operation
     assert setup["with"]["runtime-token"] == "${{ secrets.NIMBA_RUNTIME_TOKEN }}"
     assert (action["with"]["flow"], action["with"]["org"]) == (flow, org)
     if operation == "source":
-        assert action["uses"] == prefix + "run@v0.16.1"
+        assert action["uses"] == prefix + "run@v0.17.0"
         assert "github.token" in action["with"]["fix-token"]
         assert "github.event.sender.type == 'User'" in action["with"]["inline-pr"]
         status = items.pop()
-        assert status["uses"] == prefix + "validation@v0.16.1"
+        assert status["uses"] == prefix + "validation@v0.17.0"
         assert status["if"].startswith("always() && github.event_name == 'pull_request'")
         assert "github.event.pull_request.head.repo.full_name == github.repository" in status["if"]
         assert job["permissions"]["statuses"] == job["permissions"]["pull-requests"] == "write"
@@ -249,10 +258,21 @@ save = record_steps[0]["run"].replace(" > beta.json", "")
 tested = check(save, **record_env)
 assert json.loads(tested)["dependencies"] == json.loads(deps)
 check(save, False, **{**record_env, "NUMBER": "invalid"})
-report = check(record_steps[-1]["run"].replace(' >> "$GITHUB_STEP_SUMMARY"', ""), **record_env)
-assert "p0=" + version in report and "<code>15</code>" in report and "7.13.3.42" in report
+assert record_steps[-1]["if"] == "failure() || cancelled()"
+assert jobs("promote")["test"]["with"]["before-promotion"] is True
+assert jobs("promote")["test"]["name"] == "Stable validation"
+assert steps("install", "verify")[-1]["if"] == "failure() || cancelled()"
+release = yaml.safe_load((root / "release-result/action.yml").read_text())["runs"]["steps"][0]["run"]
+for stage, label in (("beta", "Beta validation"), ("stable", "Stable validation"), ("promotion", "Stable promotion")):
+    for status, outcome in (("success", "completed" if stage == "promotion" else "passed"),
+                            ("failure", "failed"), ("cancelled", "cancelled"), ("skipped", "incomplete")):
+        summary = check(release.replace(' >> "$GITHUB_STEP_SUMMARY"', ''), STAGE=stage, RESULT=status)
+        assert "Nimba · " + label + " " + outcome in summary
+check(release, False, STAGE="unknown", RESULT="success")
+report = check(record_steps[-2]["run"].replace(' >> "$GITHUB_STEP_SUMMARY"', ""), **record_env)
+assert "Nimba · Beta validation passed" in report and "p0=" + version in report and "<code>15</code>" in report and "7.13.3.42" in report
 
-gate = steps("install", "verify")[-1]["run"].replace("record/beta.json", '<<< "$RECORD"')
+gate = steps("install", "verify")[-2]["run"].replace("record/beta.json", '<<< "$RECORD"')
 check(gate, RUN_ID="15", VERSION=version, RECORD=tested)
 check(gate, False, RUN_ID="16", VERSION=version, RECORD=tested)
 for value, sha, ok in [(version, "a", True), ("04t" + "2" * 12, "a", False), (version, "b", False)]:

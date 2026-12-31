@@ -1,0 +1,39 @@
+name: Nimba · Stable validation and promotion
+on:
+  workflow_dispatch:
+    inputs:
+      beta-run-id:
+        description: Successful Nimba beta run ID
+        required: true
+        type: string
+      version-id:
+        description: Tested 04t package version ID
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  pull-requests: read
+  actions: read
+
+jobs:
+  promote:
+    name: Stable validation and promotion
+    uses: Nimba-Solutions/nimba-actions/.github/workflows/promote.yml@v0.17.0
+    with:
+      beta-run-id: ${{ inputs.beta-run-id }}
+      version-id: ${{ inputs.version-id }}
+
+  publish:
+    name: Publish promoted version on GitHub
+    needs: promote
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Publish release notes and installation links
+        uses: Nimba-Solutions/nimba-actions/publish@v0.17.0
+        with:
+          channel: release
+          version-id: ${{ needs.promote.outputs.version-id }}
+          version-number: ${{ needs.promote.outputs.version-number }}

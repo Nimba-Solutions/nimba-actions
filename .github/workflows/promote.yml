@@ -1,4 +1,4 @@
-name: Promote a tested unlocked beta
+name: Nimba · Stable validation and promotion
 on:
   workflow_call:
     secrets:
@@ -32,16 +32,17 @@ concurrency:
 
 jobs:
   test:
-    name: Verify beta before promotion
+    name: Stable validation
     uses: ./.github/workflows/install.yml
     secrets:
       NIMBA_RUNTIME_TOKEN: ${{ secrets.NIMBA_RUNTIME_TOKEN }}
       VALIDATION_AUTH_URL: ${{ secrets.VALIDATION_AUTH_URL }}
     with:
+      before-promotion: true
       beta-run-id: ${{ inputs.beta-run-id }}
       version-id: ${{ inputs.version-id }}
   promote:
-    name: Promote tested beta ${{ needs.test.outputs.version-id }}
+    name: Promote beta to stable
     needs: test
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -63,7 +64,7 @@ jobs:
           [[ "$VERSION" =~ ^04t[a-zA-Z0-9]{12}([a-zA-Z0-9]{3})?$ ]] || exit 1
           [[ -n "$APPROVED" && "$PACKAGE" == "$APPROVED" ]] || exit 1
       - name: Prepare Nimba and sign in to the Dev Hub
-        uses: Nimba-Solutions/nimba-actions/prepare@v0.3.0
+        uses: Nimba-Solutions/nimba-actions/prepare@v0.17.0
         with:
           operation: promote
           version: ${{ vars.NIMBA_VERSION }}
@@ -71,12 +72,18 @@ jobs:
           runtime-token: ${{ secrets.NIMBA_RUNTIME_TOKEN }}
           auth-url: ${{ secrets.DEV_HUB_AUTH_URL }}
           hub-id: ${{ vars.NIMBA_HUB_ID }}
-      - name: Promote the verified version
+      - name: Promote ${{ needs.test.outputs.version-id }} to stable
         id: release
-        uses: Nimba-Solutions/nimba-actions/run@v0.3.0
+        uses: Nimba-Solutions/nimba-actions/run@v0.17.0
         with:
           flow: ci_promote_unlocked
           org: devhub
           package-hub-id: ${{ vars.NIMBA_HUB_ID }}
           options: '{"promote_package_version.version_id":"${{ needs.test.outputs.version-id }}","promote_package_version.expected_package_id":"${{ needs.test.outputs.package-id }}"}'
           outputs: '{"version-id":"1.version_id","version-number":"1.version_number"}'
+      - name: Report the release result
+        if: always()
+        uses: Nimba-Solutions/nimba-actions/release-result@v0.17.0
+        with:
+          stage: promotion
+          result: ${{ job.status }}

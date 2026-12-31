@@ -18,34 +18,23 @@ Nimba posts the fix notice as soon as the source job publishes a correction and 
 
 ## Install the feature workflow
 
-Complete [environment and secret setup](../README.md#before-the-first-run) first. Use this example only for repositories where you trust writers to run project code with validation credentials. It covers same-repository PRs to `main`. Replace `main` with your default branch. Forks and merge queues need a separate validation policy.
+Complete [environment and secret setup](../README.md#before-the-first-run). Copy [nimba-feature.yml](../examples/nimba-feature.yml) to `.github/workflows/nimba-feature.yml`. Replace `main` with your default branch. Forks and merge queues need a separate validation policy.
 
-Save this exact path as `.github/workflows/nimba-feature.yml`. Nimba checks the filename before it publishes a fix. When upgrading, add both write permissions for status reporting and PR comments. Leave bot synchronization events enabled.
+The example uses `writer-prs: true`. Use it only if you trust writers to run project code with validation credentials. For human-triggered PRs, both the author and actor need write access. Leave bot synchronization events enabled so Nimba can validate signed fixes. Keep the example’s permissions for checking runs, committing fixes, updating PR comments and posting commit statuses.
 
-```yaml
-name: Check Salesforce source
-on:
-  pull_request:
-    branches: [main]
-    types: [opened, reopened, synchronize, ready_for_review]
-permissions:
-  actions: read
-  contents: write
-  pull-requests: write
-  statuses: write
-concurrency:
-  group: nimba-feature-${{ github.event.number }}
-  cancel-in-progress: false
-jobs:
-  feature:
-    name: Feature validation
-    if: github.event.pull_request.head.repo.full_name == github.repository
-    uses: Nimba-Solutions/nimba-actions/.github/workflows/feature.yml@v0.16.1
-    with:
-      writer-prs: true
-```
+For review-based validation, set `writer-prs: false`, configure required reviewers for **Feature Validation**, then set `NIMBA_REVIEWED_PRS` to `enabled`. Review workflows, project tasks and configuration before allowing a run. Rerun validation after another repository reviewer approves the current commit. Automatic PR fixes require writer mode.
 
-To enable automatic fixes, use Nimba CLI `0.1.0-beta.12` and add `fix: true` at the top level of `nimba.yml`. Leave `capture-failure` off. Remove separate recovery callers when switching to inline fixes. Only eligible changes to existing Apex implementation classes can receive an automatic commit. Other changes still run validation.
+## Enable automatic fixes
+
+Use Nimba CLI `0.1.0-beta.12` and add `fix: true` at the top level of `nimba.yml`. Leave `capture-failure` off and remove separate recovery callers.
+
+The source job can fix a missing identifier when a writer opens a same-repository PR that changes only existing Apex implementation classes in `force-app/main/default/classes`. The runner downloads a local model on the first diagnosis request. Nimba retries deployment in the same scratch org and continues the flow. After validation passes, the action checks the PR revision and file contents again, commits the fix and links to it in the summary. A failed write fails the job.
+
+GitHub can require approval to run validation on a commit from the repository token. Bot runs validate the new revision with automatic fixes disabled. Package jobs, fork PRs, protected head branches and runs requesting outputs cannot publish fixes.
+
+## Save diagnostics instead of applying fixes
+
+Set `capture-failure: true` under the feature job’s `with` section to save `failure.json` after a source failure. Download `nimba-failure-<run ID>-<attempt>-source` from the run summary within seven days. Treat the report as untrusted input. It can include component names, tracked paths and Apex test names. An `incomplete` outcome means some evidence was unavailable.
 
 ## Require validation before merge
 

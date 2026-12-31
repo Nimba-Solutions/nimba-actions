@@ -140,7 +140,8 @@ if (scenario) {
         if (name === 'success') {
           assert.match(log, /::warning::Fixed automatically/)
           assert.match(summary, /^### ⚠️ Fixed automatically · PR #9/)
-          assert.doesNotMatch(summary, /✅|Source validation passed/)
+          assert.doesNotMatch(summary, /✅|Source validation passed|Applied correction to the working tree/)
+          assert.doesNotMatch(summary + log, /ci_validate_source|run_tests/)
           for (const text of [log, summary]) {
             for (const sha of [head, oid]) assert.ok(text.includes('https://github.com/' + repo + '/commit/' + sha))
             assert.match(text, /Review the Apex changes.*wait for .*fresh validation.*approval from a repository writer/)
