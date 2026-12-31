@@ -20,8 +20,8 @@ const values = {
 function mockCli() {
   const args = process.argv.slice(2)
   writeFileSync('args', JSON.stringify(args))
-  if (process.env.NIMBA_HEAL !== undefined || process.env.NIMBA_HEAL_MODE !== undefined ||
-      (process.env.CHECK_MODEL && process.env.NIMBA_HEAL_TRUSTED !== process.env.EXPECT_TRUSTED)) process.exitCode = 1
+  if (process.env.NIMBA_FIX !== undefined ||
+      (process.env.CHECK_MODEL && process.env.NIMBA_FIX_TRUSTED !== process.env.EXPECT_TRUSTED)) process.exitCode = 1
   if (process.env.CHECK_MODEL) {
     const enabled = process.env.NIMBA_AI_KEY === 'private-value' && process.env.NIMBA_AI_MODE !== 'off'
     const disabled = !process.env.NIMBA_AI_KEY && !process.env.OPENAI_API_KEY && process.env.NIMBA_AI_MODE === 'off'
@@ -94,8 +94,8 @@ if (process.env.MOCK_CLI) mockCli()
 else {
   const dispatch = { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'workflow_dispatch',
     GITHUB_REPOSITORY: 'owner/sample', GITHUB_REF: 'refs/heads/main' }
-  const model = { NIMBA_AI_KEY: 'private-value', OPENAI_API_KEY: 'private-value', NIMBA_HEAL_TRUSTED: 'stale' }
-  test('trusted runs leave recovery to nimba.yml when both inputs are omitted', () => {
+  const model = { NIMBA_AI_KEY: 'private-value', OPENAI_API_KEY: 'private-value', NIMBA_FIX_TRUSTED: 'stale' }
+  test('trusted runs leave recovery to nimba.yml when fix is omitted', () => {
     for (const context of [{}, dispatch]) {
       const result = run({ INPUT_TASK: 'deploy' }, {
         ...context, ...model, CHECK_MODEL: 'on', EXPECT_TRUSTED: 'true', RECOVERY: 'true',
@@ -107,9 +107,8 @@ else {
 
   test('trusted runs honor overrides and remove the inherited trust marker', () => {
     for (const [inputs, flags, enabled] of [
-      [{ INPUT_HEAL: 'false' }, ['--no-heal'], false],
-      [{ 'INPUT_HEAL-MODE': 'analyze' }, ['--heal-mode', 'analyze'], true],
-      [{ INPUT_HEAL: 'true', 'INPUT_HEAL-MODE': 'repair' }, ['--heal', '--heal-mode', 'repair'], true],
+      [{ INPUT_FIX: 'false' }, ['--no-fix'], false],
+      [{ INPUT_FIX: 'true' }, ['--fix'], true],
     ]) {
       const result = run({ INPUT_TASK: 'deploy', ...inputs }, {
         ...model, CHECK_MODEL: enabled ? 'on' : 'off',
@@ -120,7 +119,7 @@ else {
   })
 
   test('the model restriction overrides explicit and inherited activation', () => {
-    for (const inputs of [{}, { INPUT_HEAL: 'true' }, { 'INPUT_HEAL-MODE': 'repair' }]) {
+    for (const inputs of [{}, { INPUT_FIX: 'true' }]) {
       const result = run({ INPUT_TASK: 'deploy', ...inputs }, {
         ...model, CHECK_MODEL: 'off', NIMBA_AI_MODE: 'off',
       }, '../run/index.mjs')
@@ -130,11 +129,11 @@ else {
 
   test('recovery reports only trusted labels, step numbers and attempts', () => {
     for (const context of [{}, dispatch]) {
-      const result = run({ INPUT_FLOW: 'custom_validation', INPUT_HEAL: 'true' }, {
+      const result = run({ INPUT_FLOW: 'custom_validation', INPUT_FIX: 'true' }, {
         ...context, CHECK_MODEL: 'on', NIMBA_AI_KEY: 'private-value', RECOVERY: 'true',
       }, '../run/index.mjs')
       assert.equal(result.status, 0, result.log)
-      assert.deepEqual(result.args, ['flow', 'run', 'custom_validation', '--json', '--no-prompt', '--heal'])
+      assert.deepEqual(result.args, ['flow', 'run', 'custom_validation', '--json', '--no-prompt', '--fix'])
       assert.match(stripVTControlCharacters(result.log), /Recovery · Step 1\/2 · Attempt 1 +Retrying task/)
       assert.match(result.summary, /Attempt 1 · Applied correction to the working tree/)
     }
@@ -146,7 +145,7 @@ else {
     const inputs = { INPUT_TASK: 'deploy' }
     const ok = run(inputs, env, '../run/index.mjs')
     assert.equal(ok.status, 0, ok.log)
-    assert.ok(!ok.args.includes('--heal'))
+    assert.ok(!ok.args.includes('--fix'))
     assert.equal(run(inputs, { ...env, RECOVERY: 'true' }, '../run/index.mjs').status, 1)
   })
 
@@ -154,29 +153,29 @@ else {
     for (const env of [
       ...['pull_request', 'pull_request_target', 'workflow_run', 'push'].map(GITHUB_EVENT_NAME => ({ ...dispatch, GITHUB_EVENT_NAME })),
       { ...dispatch, GITHUB_SHA: '0'.repeat(40) }, { ...dispatch, DIRTY: 'yes' }, { ...dispatch, GITHUB_REF: 'refs/heads/test' },
-      { NIMBA_HEAL: 'yes' }, { NIMBA_TASK: 'promote_package_version' }, { NIMBA_TASK: 'create_package_version' },
-      { NIMBA_HEAL: 'false', NIMBA_HEAL_MODE: 'repair' }, { NIMBA_HEAL_MODE: 'unknown' },
+      { NIMBA_FIX: 'yes' }, { NIMBA_TASK: 'promote_package_version' }, { NIMBA_TASK: 'create_package_version' },
+      { NIMBA_FIX: 'repair' }, { NIMBA_FIX: 'analyze' },
       ...['ci_build_unlocked', 'ci_build_unlocked_feature', 'ci_promote_unlocked', 'ci_test_package']
         .map(NIMBA_FLOW => ({ NIMBA_FLOW, NIMBA_TASK: '' })),
     ]) {
-      const result = run({ NIMBA_TASK: 'deploy', NIMBA_HEAL: 'true' }, env)
+      const result = run({ NIMBA_TASK: 'deploy', NIMBA_FIX: 'true' }, env)
       assert.equal(result.status, 1)
       assert.equal(result.args, null)
     }
   })
 
-  test('restricted contexts ignore YAML, strip credentials and reject mode-only activation', () => {
+  test('restricted contexts ignore YAML, strip credentials and reject explicit fixes', () => {
     for (const context of [
       { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'pull_request' },
       { ...dispatch, DIRTY: 'yes' }, { INPUT_FLOW: 'ci_build_unlocked' }, { 'INPUT_CAPTURE-FAILURE': 'true' },
     ]) {
-      for (const heal of ['', 'false']) {
-        const result = run({ INPUT_FLOW: 'ci_validate_source', INPUT_HEAL: heal, 'INPUT_HEAL-MODE': '' },
+      for (const fix of ['', 'false']) {
+        const result = run({ INPUT_FLOW: 'ci_validate_source', INPUT_FIX: fix },
           { ...context, ...model, CHECK_MODEL: 'off' }, '../run/index.mjs')
         assert.equal(result.status, 0, result.log)
         assert.deepEqual(result.args.slice(5), [])
       }
-      const denied = run({ INPUT_FLOW: 'ci_validate_source', 'INPUT_HEAL-MODE': 'repair' }, context, '../run/index.mjs')
+      const denied = run({ INPUT_FLOW: 'ci_validate_source', INPUT_FIX: 'true' }, context, '../run/index.mjs')
       assert.equal(denied.args, null)
       assert.equal(denied.status, 1)
     }
@@ -251,7 +250,7 @@ else {
   test('rejects invalid inputs before starting the CLI', () => {
     for (const inputs of [
       {}, { NIMBA_FLOW: 'x', NIMBA_TASK: 'y' }, { NIMBA_FLOW: 'x', NIMBA_OPTIONS: '[]' },
-      { NIMBA_TASK: 'deploy', NIMBA_ORG: '--heal' },
+      { NIMBA_TASK: 'deploy', NIMBA_ORG: '--fix' },
       { NIMBA_TASK: 'x', NIMBA_OUTPUTS: JSON.stringify(fields) }, { NIMBA_FLOW: 'x', NIMBA_OUTPUTS: '{"token":"1.token"}' },
       { NIMBA_TASK: 'ci_build_unlocked', NIMBA_PACKAGE_HUB_ID: hub }, { NIMBA_FLOW: 'x', NIMBA_PACKAGE_HUB_ID: hub },
       { NIMBA_FLOW: 'ci_promote_unlocked', NIMBA_PACKAGE_HUB_ID: 'devhub' },
