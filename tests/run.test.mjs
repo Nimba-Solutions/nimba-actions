@@ -37,6 +37,10 @@ function mockCli() {
           files: ['private-value'], path: '1/2', attempt: 1 })
       }
     }
+    if (process.env.STOP) {
+      event({ event: 'recovery', phase: 'diagnosed', path: '2/2', attempt: 1, summary: 'private-value' })
+      event({ event: 'recovery', phase: 'stopped', path: '2/2', attempt: 1, summary: process.env.STOP })
+    }
     event({ event: 'message', message: '::error::private-value' })
     if (process.env.INVALID) console.log('private-value')
     event({ event: 'step.end', name: 'private-value', path: '1/2', status: 'done', durationMs: 15 })
@@ -122,7 +126,39 @@ else {
     assert.equal(result.status, 0, result.log)
     assert.deepEqual(result.args, ['flow', 'run', 'custom_validation', '--json', '--no-prompt', '--fix'])
     assert.match(stripVTControlCharacters(result.log), /Recovery · Step 1\/2 · Attempt 1 +Retrying task/)
-    assert.match(result.summary, /Attempt 1 · Applied correction to the working tree/)
+    assert.match(result.summary, /Attempt 1\*\* · Applied correction to the working tree/)
+  })
+
+  test('explains only recognized recovery stops and never prints model text', () => {
+    for (const [STOP, explanation] of [
+      ['The proposed edit did not match the checked-out Apex source or the reported identifier.', /Check the name on the failing line/],
+      ['The model declined to propose a fix.', /The model declined to propose a fix/],
+      ['The cited locations must identify an eligible Apex implementation.', /did not identify an eligible Apex class/],
+      ['No missing Apex identifier to fix.', /Automatic fixes require a missing Apex identifier/],
+      ['No fix passed verification.', /No fix passed verification/],
+      ['The patch failed the secret check.', /failed the secret check/],
+      ['No fix passed verification.\n::error::private-value', /Review the failed step/],
+    ]) {
+      const result = run({ NIMBA_FLOW: 'ci_validate_source' }, { STOP, FAILED: 'yes' })
+      assert.equal(result.status, 1)
+      assert.match(result.log, explanation)
+      assert.match(result.summary, explanation)
+      assert.doesNotMatch(result.summary, /Diagnosis complete/)
+    }
+  })
+
+  test('uses readable flow titles in logs and summaries', () => {
+    for (const [flow, title] of [
+      ['ci_test_package', 'Package validation'], ['ci_promote_unlocked', 'Promotion to stable'],
+      ['ci_build_unlocked_feature', 'Feature package build'], ['ci_build_unlocked', 'Beta package build'],
+      ['custom_validation', 'Custom validation'],
+    ]) {
+      const { log, summary } = run({ NIMBA_FLOW: flow })
+      for (const text of [log, summary]) {
+        assert.ok(text.includes(title))
+        assert.ok(!text.includes(flow))
+      }
+    }
   })
 
   test('ordinary PR runs disable recovery and reject unexpected repairs even on CLI success', () => {
@@ -191,26 +227,29 @@ else {
     const inputs = { NIMBA_CLI: join(import.meta.dirname, 'sample.mjs'), NIMBA_FLOW: 'ci_validate_source' }
     const ok = run(inputs, { GITHUB_ACTIONS: 'true' })
     assert.equal(ok.status, 0, ok.log)
-    assert.match(ok.log, /::group::02  deploy_unmanaged/)
+    assert.match(ok.log, /::group::02  Source deployment/)
+    assert.doesNotMatch(ok.log + ok.summary, /ci_validate_source|deploy_unmanaged|update_dependencies|config_apextest|run_tests/)
     assert.equal(ok.log.match(/::endgroup::/g).length, 3)
     assert.match(ok.log, /53%/)
     assert.doesNotMatch(ok.log, /54%/)
     assert.match(ok.log, /45 components · 44 created · 1 updated/)
-    assert.match(ok.summary, /dependencies[\s\S]*update_dependencies[\s\S]*Condition not met/)
+    assert.match(ok.summary, /Dependencies[\s\S]*Update dependencies[\s\S]*Condition not met/)
     assert.match(ok.summary, /^### ✅ Source validation passed in 59s/)
     assert.match(ok.summary, /🧪 \*\*147\*\* Apex tests passed.*📦 \*\*45\*\* components deployed.*44 created · 1 updated[\s\S]*<details>/)
     assert.match(ok.summary, /<strong>Task details<\/strong>.*<sub>8 done · 2 skipped<\/sub>/)
     assert.doesNotMatch(ok.summary, /\| Step |<details open>|^- |^-?\s*[-*] /m)
     const body = ok.summary.split('~~~text\n')[1].split('\n~~~')[0]
-    assert.match(body, /01  dependencies +12ms\n   ✓ update_dependencies/)
-    assert.match(body, /\n\n02  deploy_unmanaged/)
+    assert.match(body, /01  Dependencies +12ms\n   ✓ Update dependencies/)
+    assert.match(body, /\n\n02  Source deployment/)
     assert.doesNotMatch(body, /[`|*]/)
     for (const line of body.split('\n')) {
       if (/\d(m?s)$/.test(line)) assert.equal(line.length, 70, line)
     }
     const bad = run(inputs, { SAMPLE_FAILURE: '1' })
     assert.equal(bad.status, 1)
-    assert.match(bad.log, /::error::deploy · ApexClass AccountService:42:7/)
+    assert.match(bad.log, /::error::Deploy metadata · ApexClass AccountService:42:7/)
+    assert.equal(bad.log.match(/::error::/g).length, 1)
+    assert.equal(bad.log.match(/Undefined variable/g).length, 1)
     assert.match(bad.summary, /^### ❌ Source validation failed.*\n\n> \*\*Failure details\*\*/)
     assert.match(bad.summary, /Undefined variable[\s\S]*<details open>/)
     assert.equal(bad.summary.match(/Undefined variable/g).length, 2)

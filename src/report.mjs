@@ -60,13 +60,48 @@ const phases = new Map([
   ['stopped', 'Recovery stopped'],
 ])
 
+// Recovery summaries may contain model output. Only display fixed explanations.
+const stopped = new Map([
+  ['The proposed edit did not match the checked-out Apex source or the reported identifier.',
+    'The proposed edit did not match the source or the reported identifier. Check the name on the failing line.'],
+  ['The model declined to propose a fix.', 'The model declined to propose a fix. Review the failing line and correct it manually.'],
+  ['The cited locations must identify an eligible Apex implementation.',
+    'The cited locations did not identify an eligible Apex class. Review the compiler errors in the implementation.'],
+  ['No missing Apex identifier to fix.', 'Automatic fixes require a missing Apex identifier. Review the deployment error.'],
+  ['Diagnosis only. No verified automatic fix is available for this task.', 'This task only supports diagnosis in this run. Review the failure and correct it manually.'],
+  ['No fix passed verification.', 'No fix passed verification. Review the failing code and submit a correction.'],
+  ['The patch failed the secret check.', 'The proposed fix failed the secret check. Review the source for exposed credentials.'],
+  ['Could not apply the verified Apex repair. Check the current revision and local changes.', 'The patch could not be applied. Check the revision and local changes.'],
+  ['Recovery cancelled.', 'Recovery was cancelled. Rerun validation when ready.'],
+  ['Recovery could not finish. Check model access, the project settings and the checkout.', 'Check model access, the project settings and the checkout.'],
+])
+
 const titles = new Map([
   ['ci_validate_source', 'Source validation'],
   ['ci_test_package', 'Package validation'],
-  ['ci_build_unlocked', 'Beta build'],
+  ['ci_build_unlocked', 'Beta package build'],
   ['ci_build_unlocked_feature', 'Feature package build'],
-  ['ci_promote_unlocked', 'Package promotion'],
+  ['ci_promote_unlocked', 'Promotion to stable'],
+  ['dependencies', 'Dependencies'],
+  ['update_dependencies', 'Update dependencies'],
+  ['deploy_unmanaged', 'Source deployment'],
+  ['deploy_pre', 'Deploy pre-install bundles'],
+  ['deploy_post', 'Deploy post-install bundles'],
+  ['deploy', 'Deploy metadata'],
+  ['unschedule_apex', 'Stop scheduled Apex jobs'],
+  ['uninstall_packaged_incremental', 'Remove obsolete components'],
+  ['snapshot_changes', 'Record metadata changes'],
+  ['config_apextest', 'Apex test setup'],
+  ['update_admin_profile', 'Update admin profile'],
+  ['run_tests', 'Run Apex tests'],
+  ['create_package_version', 'Create package version'],
+  ['install_managed', 'Install package'],
+  ['promote_package_version', 'Promote package version'],
 ])
+
+function display(name) {
+  return titles.get(name) ?? (name[0].toUpperCase() + name.slice(1).replaceAll('_', ' '))
+}
 
 function apexCount({ status, name, result }) {
   return status === 'done' && name === 'run_tests' ? /^(\d+) tests? passed$/.exec(result)?.[1] : undefined
@@ -99,14 +134,12 @@ function taskDetails(rows, counts, open) {
   const entries = rows.map(({ path, name, status, time, result, depth, flow }) => {
     const prefix = depth ? '   '.repeat(depth) : path ? path.padStart(2, '0') + '  ' : ''
     const icon = flow && status === 'done' ? '' : (icons[status] ?? '○') + ' '
-    const title = prefix + icon + name
+    const title = prefix + icon + display(name)
     // Keep the full change breakdown in the headline.
     let note = status ? result : 'Interrupted'
     if (name === 'deploy' && status === 'done' && /^\d+ components? · /.test(note)) {
       note = note.split(' · ')[0]
     }
-    if (flow && status === 'failed' && rows.some(child =>
-      child.path.startsWith(path + '/') && child.status === 'failed' && child.result === note)) note = ''
     return { title, note, time, depth }
   })
   const column = Math.min(38, entries.reduce((width, row) => Math.max(width, row.title.length + 3), 0))
@@ -122,7 +155,8 @@ function taskDetails(rows, counts, open) {
 
 export class Report {
   rows = new Map()
-  recovery = new Set()
+  recovery = new Map()
+  annotated = false
   group = ''
   title = 'Nimba'
   errors = new Set()
@@ -144,7 +178,7 @@ export class Report {
   }
 
   start(name) {
-    this.title = label(name, 'Nimba')
+    this.title = display(label(name, 'Nimba'))
     const project = process.env.GITHUB_REPOSITORY?.split('/')[1]
     const repo = project && /^[\w.-]+$/.test(project) ? '  ' + muted(project) : ''
     line(paint('active', '◆ ' + this.title) + repo, '', new Date().toISOString().slice(11, 19) + ' UTC')
@@ -169,7 +203,11 @@ export class Report {
       clearTimeout(this.pending.get(path))
       const title = 'Recovery' + (path ? ' · Step ' + path : '') + ' · Attempt ' + row.attempt
       line('  ' + paint(row.phase === 'stopped' ? 'ignored' : 'active', title), phase)
-      if (['diagnosed', 'applied', 'stopped'].includes(row.phase)) this.recovery.add(title + ' · ' + phase)
+      if (row.phase === 'stopped') {
+        const reason = stopped.get(row.summary) ?? 'Review the failed step and correct the source or configuration manually.'
+        console.log('    ' + reason)
+        this.recovery.set(title, 'Recovery stopped. ' + reason)
+      } else if (row.phase === 'applied') this.recovery.set(title, phase)
       return
     }
     if (row.event === 'message') {
@@ -179,8 +217,9 @@ export class Report {
       if (Number.isFinite(row.progress) && row.progress >= 0 && row.progress <= 1) {
         const percent = Math.round(row.progress * 100)
         if (percent >= current.next && percent < 100) {
+          clearTimeout(this.pending.get(path))
           const bars = Math.round(percent / 5)
-          line('      ' + paint('active', current.name), '━'.repeat(bars) + '─'.repeat(20 - bars), percent + '%')
+          line('      ' + paint('active', display(current.name)), '━'.repeat(bars) + '─'.repeat(20 - bars), percent + '%')
           current.next = percent + 20
         }
       }
@@ -189,6 +228,7 @@ export class Report {
     if (!['step.start', 'step.end'].includes(row.event)) return
     const flow = row.kind === 'flow'
     const name = label(row.name, flow ? 'Flow' : 'Task')
+    const heading = display(name)
     const depth = path ? path.split('/').length - 1 : 0
     const prefix = depth ? '   '.repeat(depth) : path ? muted(path.padStart(2, '0')) + '  ' : ''
     const entry = { path, name, flow, depth, result: '', next: 1 }
@@ -196,14 +236,14 @@ export class Report {
       this.rows.set(path, entry)
       clearTimeout(this.pending.get(path))
       if (!flow) {
-        const timer = setTimeout(() => line(prefix + paint('active', '◉ ' + name), 'Running'), 5000)
+        const timer = setTimeout(() => line(prefix + paint('active', '◉ ' + heading), 'Running'), 5000)
         this.pending.set(path, timer.unref())
       }
       if (flow && !depth && path) {
         this.close()
         this.group = path
-        console.log('::group::' + path.padStart(2, '0') + '  ' + name)
-      } else if (flow) line(prefix + paint('title', name))
+        console.log('::group::' + path.padStart(2, '0') + '  ' + heading)
+      } else if (flow) line(prefix + paint('title', heading))
       return
     }
     const status = row.status
@@ -217,12 +257,17 @@ export class Report {
     if (status === 'skipped') item.result = String(row.reason).startsWith('Condition') ? 'Condition not met' : 'Skipped'
     if (status === 'failed' || status === 'ignored') {
       item.result = diagnosis(row.reason) || (status === 'ignored' ? 'Ignored failure' : 'Failed')
-      if (!flow || !this.errors.size) this.errors.add(name + ' · ' + item.result)
+      if (flow && [...this.rows.values()].some(child =>
+        child.path.startsWith(path + '/') && child.status === status && child.result === item.result)) item.result = ''
+      if (!flow || !this.errors.size) this.errors.add(heading + ' · ' + item.result)
     }
     if (this.group === path) this.close()
-    const title = flow ? paint('title', name) : status === 'skipped' ? muted(name) : name
-    line(prefix + paint(status, icons[status]) + ' ' + title, item.result, item.time)
-    if (status === 'failed' && !flow) console.log('::error::' + name + ' · ' + item.result)
+    const title = flow ? paint('title', heading) : status === 'skipped' ? muted(heading) : heading
+    line(prefix + paint(status, icons[status]) + ' ' + title, status === 'failed' && !flow ? '' : item.result, item.time)
+    if (status === 'failed' && !flow) {
+      this.annotated = true
+      console.log('::error::' + heading + ' · ' + item.result)
+    }
   }
 
   finish(success, end, extra = []) {
@@ -232,17 +277,15 @@ export class Report {
       const n = end?.counts?.[key]
       return Number.isSafeInteger(n) && n > 0 ? [n + ' ' + key] : []
     }).join(' · ')
-    const title = this.fix ? '! Fixed automatically' : this.publicationFailed ? '× Fix publication failed'
-      : (success ? '✓ Completed ' : '× Failed ') + this.title
+    const verb = !success ? 'failed' : this.title.endsWith('validation') ? 'passed' : 'completed'
+    const title = this.fix ? 'Fixed automatically · PR #' + this.fix.number : this.publicationFailed ? 'Fix publication failed'
+      : this.title + ' ' + verb
     const time = duration(end?.durationMs)
     console.log(muted(rule))
-    line(paint(this.fix ? 'ignored' : success ? 'done' : 'failed', title), counts, time)
+    const tone = !success ? 'failed' : this.fix || this.errors.size ? 'ignored' : 'done'
+    line(paint(tone, icons[tone] + ' ' + title), counts, time)
     const rows = [...this.rows.values()]
-    const subject = titles.get(this.title) ?? '`' + this.title + '`'
-    const verb = !success ? 'failed' : subject.endsWith('validation') ? 'passed' : 'completed'
-    const badge = !success ? '❌' : this.errors.size ? '⚠️' : '✅'
-    const heading = this.fix ? '⚠️ Fixed automatically · PR #' + this.fix.number
-      : this.publicationFailed ? '❌ Fix publication failed' : badge + ' ' + subject + ' ' + verb
+    const heading = (!success ? '❌' : tone === 'ignored' ? '⚠️' : '✅') + ' ' + title
     const markdown = ['### ' + heading + (time ? ' in ' + time : ''), '']
     if (this.fix) {
       const { original, head, url, sha } = this.fix
@@ -259,7 +302,9 @@ export class Report {
     }
     const results = highlights(rows)
     if (results) markdown.push(results, '')
-    if (this.recovery.size) markdown.push(...[...this.recovery].map(note => '- ' + note), '')
+    if (!this.fix) {
+      for (const [attempt, note] of this.recovery) markdown.push('**' + attempt + '** · ' + note, '')
+    }
     if (extra.length) markdown.push(...extra, '')
     return [...markdown, ...taskDetails(rows, counts, !success || this.errors.size > 0)].join('\n')
   }

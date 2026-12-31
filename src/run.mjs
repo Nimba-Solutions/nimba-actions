@@ -179,7 +179,8 @@ try {
     }
     report.errors.add(error.message)
   }
-  console.error('::error::' + (error instanceof InputError || error instanceof FixError ? error.message : 'Nimba failed or returned invalid outputs.'))
+  if (error instanceof InputError || error instanceof FixError) console.error('::error::' + error.message)
+  else if (!report.annotated || end?.success !== false) console.error('::error::Nimba failed or returned invalid outputs.')
   process.exitCode = 1
 } finally {
   const markdown = report.finish(!process.exitCode, end, summary)

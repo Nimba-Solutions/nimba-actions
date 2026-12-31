@@ -1,0 +1,35 @@
+name: Report release validation
+description: Summarize a release stage in the GitHub Actions run.
+inputs:
+  stage:
+    required: true
+    description: Release stage for this job.
+  result:
+    required: true
+    description: Job status after the last operation and cleanup.
+runs:
+  using: composite
+  steps:
+    - name: Write the release result
+      shell: bash
+      env:
+        STAGE: ${{ inputs.stage }}
+        RESULT: ${{ inputs.result }}
+      run: |
+        set -eu
+        case "$STAGE" in
+          beta) label='Beta validation' ;;
+          stable) label='Stable validation' ;;
+          promotion) label='Stable promotion' ;;
+          *) exit 1 ;;
+        esac
+        case "$RESULT" in
+          success)
+            icon='✅'
+            outcome='passed'
+            if [[ "$STAGE" == promotion ]]; then outcome='completed'; fi ;;
+          failure) icon='❌'; outcome='failed' ;;
+          cancelled) icon='⏹️'; outcome='cancelled' ;;
+          *) icon='⏹️'; outcome='incomplete' ;;
+        esac
+        echo "### $icon Nimba · $label $outcome" >> "$GITHUB_STEP_SUMMARY"

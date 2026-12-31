@@ -1,4 +1,4 @@
-name: Build and test an unlocked beta
+name: Nimba · Beta validation
 on:
   workflow_call:
     secrets:
@@ -28,7 +28,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build unlocked beta
+    name: Build beta package
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     environment:
@@ -40,7 +40,7 @@ jobs:
       dependencies: ${{ steps.build.outputs.dependencies }}
     steps:
       - name: Prepare Nimba and sign in to the Dev Hub
-        uses: Nimba-Solutions/nimba-actions/prepare@v0.3.0
+        uses: Nimba-Solutions/nimba-actions/prepare@v0.17.0
         with:
           operation: beta
           version: ${{ vars.NIMBA_VERSION }}
@@ -50,7 +50,7 @@ jobs:
           hub-id: ${{ vars.NIMBA_HUB_ID }}
       - name: Create the unlocked package version
         id: build
-        uses: Nimba-Solutions/nimba-actions/run@v0.3.0
+        uses: Nimba-Solutions/nimba-actions/run@v0.17.0
         env:
           GITHUB_TOKEN: ${{ github.token }}
         with:
@@ -59,9 +59,15 @@ jobs:
           package-hub-id: ${{ vars.NIMBA_HUB_ID }}
           outputs: >-
             {"version-id":"1.subscriber_package_version_id","package-id":"1.package_id","version-number":"1.version_number","dependencies":"1.dependencies"}
+      - name: Report the release result
+        if: failure() || cancelled()
+        uses: Nimba-Solutions/nimba-actions/release-result@v0.17.0
+        with:
+          stage: beta
+          result: ${{ job.status }}
 
   install:
-    name: Install and test beta ${{ needs.build.outputs.version-number }}
+    name: Install and test beta package
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -69,7 +75,7 @@ jobs:
       name: Beta Validation
     steps:
       - name: Prepare Nimba and sign in to the Dev Hub
-        uses: Nimba-Solutions/nimba-actions/prepare@v0.3.0
+        uses: Nimba-Solutions/nimba-actions/prepare@v0.17.0
         with:
           operation: test
           version: ${{ vars.NIMBA_VERSION }}
@@ -82,8 +88,8 @@ jobs:
       - name: Create a scratch org
         id: scratch
         run: node "$NIMBA_CLI" org create release
-      - name: Install the package and run Apex tests
-        uses: Nimba-Solutions/nimba-actions/run@v0.3.0
+      - name: Install ${{ needs.build.outputs.version-number }} and run Apex tests
+        uses: Nimba-Solutions/nimba-actions/run@v0.17.0
         env:
           GITHUB_TOKEN: ${{ github.token }}
         with:
@@ -94,6 +100,12 @@ jobs:
       - name: Delete the scratch org
         if: always() && steps.scratch.outcome != 'skipped'
         run: node "$NIMBA_CLI" org delete release
+      - name: Report the release result
+        if: failure() || cancelled()
+        uses: Nimba-Solutions/nimba-actions/release-result@v0.17.0
+        with:
+          stage: beta
+          result: ${{ job.status }}
 
   record:
     name: Save tested beta for promotion
@@ -128,7 +140,9 @@ jobs:
           VERSION: ${{ steps.record.outputs.id }}
         run: |
           {
-            echo "### ✅ Beta $NUMBER passed scratch validation"
+            echo "### ✅ Nimba · Beta validation passed"
+            echo
+            echo "**Beta version** $NUMBER"
             echo
             echo "[Install in a sandbox or scratch org](https://test.salesforce.com/packaging/installPackage.apexp?p0=$VERSION)"
             echo
@@ -137,3 +151,9 @@ jobs:
             printf '%s **Beta run ID** &nbsp; <code>%s</code>\n' '-' "$GITHUB_RUN_ID"
             printf '%s **Version ID** &nbsp; <code>%s</code>\n' '-' "$VERSION"
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Report the release result
+        if: failure() || cancelled()
+        uses: Nimba-Solutions/nimba-actions/release-result@v0.17.0
+        with:
+          stage: beta
+          result: ${{ job.status }}
