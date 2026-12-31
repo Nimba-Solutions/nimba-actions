@@ -2,7 +2,7 @@ name: Run Nimba
 description: Run one Nimba flow or task after setup.
 inputs:
   heal:
-    description: Set true to enable recovery or false to disable it. Omit to use nimba.yml on trusted runs.
+    description: Set true to enable recovery or false to disable it. Omit to use nimba.yml on trusted runs. Package operations, outputs and failure capture disable recovery.
   heal-mode:
     description: Enable recovery in analyze or repair mode for this run.
   capture-failure:
@@ -23,7 +23,7 @@ inputs:
     description: JSON object of option overrides. Use task.option keys for flows.
     default: '{}'
   outputs:
-    description: JSON object mapping output names to step paths and fields in a flow.
+    description: JSON object mapping output names to step paths and fields in a flow. Requesting outputs disables recovery.
     default: '{}'
 outputs:
   version-id:
