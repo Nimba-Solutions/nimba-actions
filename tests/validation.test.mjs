@@ -90,7 +90,8 @@ for (const [env, match] of [
   assert.match(f.comments[1].body, match)
 })
 
-test('ignore closed, fork, stale head or base, and delayed fix notifications', async () => {
+test('ignore closed, fork, stale head or base, and delayed fix notifications', async t => {
+  const log = t.mock.method(console, 'log', () => {})
   for (const change of [
     f => { f.live.state = 'closed' },
     f => { f.event.pull_request.head.repo.full_name = 'fork/project' },
@@ -106,6 +107,8 @@ test('ignore closed, fork, stale head or base, and delayed fix notifications', a
     assert.equal(f.statuses.length, before)
     assert.equal(f.comments.length, 1)
   }
+  assert.equal(log.mock.callCount(), 4)
+  for (const call of log.mock.calls) assert.match(call.arguments[0], /^::notice::/)
 })
 
 test('refuse to certify the wrong merge parents or continue after a status write error', async () => {
@@ -121,11 +124,14 @@ test('refuse to certify the wrong merge parents or continue after a status write
   assert.equal(f.comments.length, 1)
 })
 
-test('comment failure preserves the status', async () => {
+test('comment failure preserves the status', async t => {
+  const log = t.mock.method(console, 'log', () => {})
   const f = fixture()
   await f.run((path, ...args) => {
     if (path.startsWith('issues/')) throw new Error('forbidden')
     return f.api(path, ...args)
   })
   assert.equal(f.statuses[0].state, 'success')
+  assert.equal(log.mock.callCount(), 1)
+  assert.match(log.mock.calls[0].arguments[0], /^::warning::.*pull-requests: write/)
 })
