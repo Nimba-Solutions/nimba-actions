@@ -85,6 +85,10 @@ export async function reportValidation(env, event, request) {
     event.action === 'synchronize' && env.PREPARE === 'success'
   const [state, description, ...notes] = result(env, fixed, bot, commit)
   if (fixed) {
+    // The retry passed on a different tree. Record the original result even if the fix has already been tested.
+    await request('statuses/' + pr.head.sha, 'POST', {
+      state: 'failure', context, description: 'Source validation failed. Fixed in ' + head.slice(0, 7) + '.', target_url: commit
+    })
     // A delayed publisher must never replace a completed check on the new revision.
     const latest = await request('commits/' + head + '/status?per_page=100')
     if (latest.statuses.some(s => s.context === context)) return

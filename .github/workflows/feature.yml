@@ -61,7 +61,7 @@ jobs:
         run: node "$NIMBA_CLI" org create feature
       - name: Deploy source and run Apex tests
         id: execute
-        uses: Nimba-Solutions/nimba-actions/run@v0.15.0
+        uses: Nimba-Solutions/nimba-actions/run@v0.15.1
         with:
           flow: ci_validate_source
           inline-pr: ${{ inputs.writer-prs && github.event_name == 'pull_request' && github.event.sender.type == 'User' && !inputs.capture-failure }}
@@ -83,7 +83,7 @@ jobs:
 
       - name: Report source validation on the pull request
         if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-        uses: Nimba-Solutions/nimba-actions/validation@v0.15.0
+        uses: Nimba-Solutions/nimba-actions/validation@v0.15.1
         env:
           GH_TOKEN: ${{ github.token }}
           PUBLICATION_FAILED: ${{ steps.execute.outputs.publication-failed }}
