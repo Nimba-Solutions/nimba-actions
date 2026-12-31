@@ -42,6 +42,9 @@ def archive(data, *names):
 
 class Guards(unittest.TestCase):
     def setUp(self):
+        settings = patch.object(recovery, "legacy_model", lambda env, manifest: env)
+        settings.start()
+        self.addCleanup(settings.stop)
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.dir = Path(directory.name)
@@ -264,6 +267,7 @@ class Guards(unittest.TestCase):
 
     def test_cli_and_stale_publication(self):
         (self.dir / "failure.json").write_text(json.dumps(report))
+        (self.dir / "nimba.yml").write_text("fix: true")
         env = dict(self.env, RECOVERY_DIR=str(self.dir), NIMBA_CLI=str(self.dir / "cli"), NIMBA_AI_MODE="repair",
                    NIMBA_AI_PROVIDER="openai", NIMBA_AI_KEY="private-key", NIMBA_AI_MODEL="example",
                    GH_TOKEN="token", PATH="path", MODE="repair", GITHUB_STEP_SUMMARY=str(self.dir / "rendered"),
@@ -293,29 +297,6 @@ class Guards(unittest.TestCase):
             self.assertNotIn("private-key", rendered)
             self.assertIn("output.patch", (self.dir / "out").read_text())
 
-    def test_commit_policy_requires_enabled_repair_and_commit(self):
-        # Simulate the normalized settings returned by the CLI's Flowkit dependency.
-        package = self.dir / "dist"
-        package.mkdir(parents=True)
-        (package / "fix-config.js").write_text("""
-            exports.recoveryConfig = text => {
-              const { fix, fix_options } = JSON.parse(text)
-              return { ...fix_options, enabled: fix === true, mode: fix === true ? 'repair' : 'off' }
-            }
-        """)
-        manifest = self.dir / "nimba.yml"
-        for fix, apply, allowed in [(True, "commit", True), (False, "commit", False),
-                                    (None, "commit", False), (True, "patch", False)]:
-            with self.subTest(fix=fix, apply=apply):
-                settings = {"fix_options": dict(apply=apply, max_attempts=4)}
-                if fix is not None:
-                    settings["fix"] = fix
-                manifest.write_text(json.dumps(settings))
-                result = subprocess.run(["node", root / "src/policy.mjs", package / "cli/index.js", manifest],
-                                        capture_output=True, text=True)
-                self.assertEqual(result.returncode == 0, allowed, result.stderr)
-                self.assertEqual(result.stdout.strip(), "4" if allowed else "")
-
     def test_analysis_no_source_or_secret_output(self):
         env = dict(self.env, RUNNER_TEMP=str(self.dir), MODE="analyze", NIMBA_CLI=str(self.dir / "cli"),
                    NIMBA_AI_MODE="analyze", NIMBA_AI_PROVIDER="anthropic", NIMBA_AI_MODEL="model",
@@ -339,6 +320,7 @@ class Guards(unittest.TestCase):
                 self.assertNotIn("--patch", run.call_args.args[0])
 
     def test_diagnostics_keep_private_output_out_of_logs(self):
+        (self.dir / "nimba.yml").write_text("fix: true")
         stream = io.BytesIO(b"private prompt\nslot print_timing: id 0 | prompt eval time = 10 ms / 22 tokens\n"
                             b"slot print_timing: id 0 | eval time = 30.1 ms / 12 tokens (private response)\n")
         with patch("sys.stdout", new_callable=io.StringIO) as output:
@@ -347,7 +329,7 @@ class Guards(unittest.TestCase):
         self.assertNotIn("private", output.getvalue())
         self.assertNotIn("22 tokens", output.getvalue())
         env = dict(self.env, RECOVERY_DIR=str(self.dir), NIMBA_CLI=str(self.dir / "cli"), NIMBA_AI_MODE="repair",
-                   NIMBA_AI_PROVIDER="openai", NIMBA_AI_KEY="private-key", PATH="path")
+                   NIMBA_AI_PROVIDER="openai", NIMBA_AI_MODEL="example", NIMBA_AI_KEY="private-key", PATH="path")
         with patch.dict(os.environ, env, clear=True), patch.object(recovery.subprocess, "run") as run:
             run.side_effect = recovery.subprocess.TimeoutExpired("private", 480)
             with self.assertRaisesRegex(recovery.DiagnosisError, "480-second"):
@@ -402,8 +384,8 @@ class Guards(unittest.TestCase):
                             dict(NIMBA_AI_PROVIDER="openai"), dict(NIMBA_AI_PROVIDER="unknown")]:
                 with self.assertRaises(ValueError), local_model.provider(invalid):
                     self.fail()
-            with local_model.provider(dict(NIMBA_AI_PROVIDER="openai", NIMBA_AI_KEY="key")) as settings:
-                self.assertEqual(settings["NIMBA_AI_MODEL"], "gpt-4.1-mini")
+            with local_model.provider(dict(NIMBA_AI_PROVIDER="openai", NIMBA_AI_MODEL="team", NIMBA_AI_KEY="key")) as settings:
+                self.assertEqual(settings["NIMBA_AI_MODEL"], "team")
             remote = dict(NIMBA_AI_PROVIDER="openai-compatible", NIMBA_AI_KEY="key",
                           NIMBA_AI_MODEL="custom", NIMBA_AI_ENDPOINT="https://example.org")
             with local_model.provider(remote) as settings:
@@ -422,12 +404,12 @@ class Guards(unittest.TestCase):
         setup, verify, model, publish, upload = action["runs"]["steps"]
         call = workflow[True]["workflow_call"]
         self.assertFalse(call["secrets"]["NIMBA_AI_KEY"]["required"])
-        for field, expected in (("provider", "local"), ("model", ""), ("mode", "analyze")):
+        for field, expected in (("provider", ""), ("model", ""), ("mode", "analyze")):
             self.assertEqual(call["inputs"][field]["default"], expected)
             self.assertEqual(action["inputs"][field]["default"], expected)
         self.assertFalse(action["inputs"]["key"]["required"])
         self.assertNotIn("actions/cache", str(action["runs"]["steps"]))
-        self.assertEqual(setup["uses"], "Nimba-Solutions/nimba-actions/setup@v0.3.0")
+        self.assertEqual(setup["uses"], "Nimba-Solutions/nimba-actions/setup@v0.18.0")
         self.assertFalse(any("checkout" in str(s) or "/auth@" in str(s) for s in job["steps"] + action["runs"]["steps"]))
         self.assertNotIn("GH_TOKEN", model["env"])
         self.assertNotIn("NIMBA_AI_KEY", verify["env"] | publish["env"])

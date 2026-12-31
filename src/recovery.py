@@ -10,6 +10,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+from bridge import bridge_path, legacy_model
 from local_model import provider
 import commit
 from source_run import CALLER, MAX_JSON, IncompleteReport, check_run, recovery_source, download, request, require, sha
@@ -76,8 +77,9 @@ def verify():
     if repair:
         source(root / "source", identity["revision"]["head"])
     if os.environ.get("NIMBA_COMMIT_REPAIR") == "true":
-        limit = subprocess.check_output(["node", Path(__file__).with_name("policy.mjs"), os.environ["NIMBA_CLI"],
-                                         root / "nimba.yml"], env={"PATH": os.environ["PATH"]}, timeout=30).decode().strip()
+        limit = subprocess.check_output(["node", bridge_path(os.environ["NIMBA_CLI"]), "limit"],
+                                        input=json.dumps(dict(manifest=config.decode())).encode(),
+                                        env={"PATH": os.environ["PATH"]}, timeout=30).decode().strip()
         require(limit.isdecimal() and 1 <= context[1] <= int(limit))
         (root / "limit").write_text(limit)
     output("dir", root)
@@ -120,7 +122,7 @@ def diagnose():
     require(env["NIMBA_AI_MODE"] in ("analyze", "repair"))
     if env["NIMBA_AI_MODE"] == "repair":
         args.extend(["--patch", directory / "output.patch", "--source", directory / "source"])
-    with provider(env) as model:
+    with provider(legacy_model(env, (directory / "nimba.yml").read_text())) as model:
         key = model["NIMBA_AI_KEY"]
         settings = dict(model, PATH=env["PATH"], NIMBA_AI_MODE=env["NIMBA_AI_MODE"])
         try:

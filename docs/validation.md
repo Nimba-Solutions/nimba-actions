@@ -19,11 +19,47 @@ For review-based validation, set `writer-prs: false`, configure required reviewe
 
 ## Enable automatic fixes
 
-Use Nimba CLI `0.1.0-beta.14` or later and add `fix: true` at the top level of `nimba.yml`. Leave `capture-failure` off and remove separate recovery callers.
+Use Nimba CLI `0.1.0-beta.15` or later and add `fix: true` at the top level of `nimba.yml`. Leave `capture-failure` off and remove separate recovery callers.
 
-The source job can fix a missing identifier when a writer opens a same-repository PR that changes only existing Apex implementation classes in `force-app/main/default/classes`. The runner downloads a local model on the first diagnosis request. Nimba retries deployment in the same scratch org and continues the flow. After validation passes, the action checks the PR revision and file contents again, commits the fix and links to it in the summary. A failed write fails the job.
+The source job can fix a missing identifier when a writer opens a same-repository PR that changes only existing Apex implementation classes in `force-app/main/default/classes`. Nimba retries deployment in the same scratch org and continues the flow. After validation passes, the action checks the PR revision and file contents again, commits the fix and links to it in the summary. A failed write fails the job.
 
-The local model uses Conventional Commits by default. To change the convention for the project, replace `fix: true` on the base branch with this block.
+### Choose a model
+
+Nimba Actions v0.18.0 uses the same model for diagnosis, code edits and commit subjects. The default, Qwen3 4B, runs on the GitHub runner without an API key.
+
+For a hosted model, set the provider and model once on the base branch in `nimba.yml`. The provider can receive compiler diagnostics and the affected Apex classes. Keep credentials out of the manifest.
+
+```yaml
+fix: true
+fix_options:
+  provider: openai
+  model: gpt-4.1-mini
+```
+
+Store the provider key as the `NIMBA_AI_KEY` secret in **Feature Validation**. If you use a repository secret instead, pass it under `jobs.feature.secrets` in `nimba-feature.yml`.
+
+```yaml
+NIMBA_AI_KEY: ${{ secrets.NIMBA_AI_KEY }}
+```
+
+| Provider | Model and endpoint |
+| --- | --- |
+| `local` | The runner bundles `qwen3-4b`. |
+| `openai` or `anthropic` | Set `model` to a model ID available to your account. |
+| `openai-compatible` | Set `model` and `endpoint`. Set the repository variable `NIMBA_AI_ENDPOINT` to the same HTTPS base URL, including any API version path. Flowkit appends `/chat/completions`. |
+
+To override the project for one workflow, add these inputs under `jobs.feature.with`.
+
+```yaml
+fix-provider: openai
+fix-model: gpt-4.1-mini
+```
+
+Workflow inputs take precedence over the Actions variables `NIMBA_AI_PROVIDER` and `NIMBA_AI_MODEL`, which take precedence over `nimba.yml`. To change just the model, set only `fix-model`. When switching to a hosted provider, supply its model and key.
+
+### Customize commit subjects
+
+The model uses Conventional Commits by default. To change the convention for the project, replace `fix: true` on the base branch with this block.
 
 ```yaml
 fix:

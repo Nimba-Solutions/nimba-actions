@@ -11,7 +11,7 @@ from contextlib import ExitStack, redirect_stdout
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import urlsplit
 
-from local_model import local_model
+from local_model import MODEL, local_model
 from proposal import constrain
 
 PATH = "/v1/chat/completions"
@@ -21,9 +21,10 @@ LIMIT = 1024 * 1024
 class Endpoint(HTTPServer):
     timeout = 0.2
 
-    def __init__(self, stack):
+    def __init__(self, stack, settings=None):
         super().__init__(("127.0.0.1", 0), Completion)
         self.stack = stack
+        self.settings = settings or {"provider": "local", "model": MODEL}
         self.key = secrets.token_hex(32)
         self.model = None
         self.remaining = 6
@@ -34,6 +35,9 @@ class Endpoint(HTTPServer):
 
     def complete(self, body):
         self.remaining -= 1
+        if self.settings["provider"] != "local":
+            from bridge import invoke
+            return invoke(self.settings, "complete", json.loads(body)).encode()
         if self.model is None:
             self.model = self.stack.enter_context(local_model(os.environ["RUNNER_TEMP"]))
         port = urlsplit(self.model["NIMBA_AI_ENDPOINT"]).port
@@ -79,11 +83,12 @@ class Completion(BaseHTTPRequestHandler):
         except (ValueError, RecursionError):
             return self.send_error(400)
         if (len(body) != int(lengths[0]) or not isinstance(request, dict)
-                or request.get("model") != "qwen3-4b" or request.get("stream")
+                or request.get("model") != self.server.settings["model"] or request.get("stream")
                 or not isinstance(request.get("messages"), list) or not request["messages"]):
             return self.send_error(400)
         try:
-            data = self.server.complete(constrain(request, body))
+            local = self.server.settings["provider"] == "local"
+            data = self.server.complete(constrain(request, body) if local else body)
         except Exception:
             self.server.remaining = 0
             return self.send_error(502)
@@ -95,12 +100,13 @@ class Completion(BaseHTTPRequestHandler):
 
 
 def run(command):
+    settings = json.loads(os.environ.pop("NIMBA_INLINE_SETTINGS", "null"))
     env = os.environ.copy()
     for key in ("INPUT_FIX-TOKEN", "GITHUB_TOKEN", "GH_TOKEN", "OPENAI_API_KEY", "ANTHROPIC_API_KEY"):
         env.pop(key, None)
     # Only Python diagnostics are redirected. The CLI inherits the original stdout descriptor.
-    with redirect_stdout(sys.stderr), ExitStack() as stack, Endpoint(stack) as server:
-        env.update(NIMBA_AI_PROVIDER="openai-compatible", NIMBA_AI_MODEL="qwen3-4b",
+    with redirect_stdout(sys.stderr), ExitStack() as stack, Endpoint(stack, settings) as server:
+        env.update(NIMBA_AI_PROVIDER="openai-compatible", NIMBA_AI_MODEL=server.settings["model"],
                    NIMBA_AI_ENDPOINT=f"http://127.0.0.1:{server.server_port}/v1", NIMBA_AI_KEY=server.key)
         child = subprocess.Popen(command, env=env)
         try:

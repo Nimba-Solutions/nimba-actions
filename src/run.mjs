@@ -1,6 +1,6 @@
 import { Report } from './report.mjs'
 import { Capture, sourceFlow } from './evidence.mjs'
-import { authorizeFixes, publishFix, FixError } from './publish-fix.mjs'
+import { authorizeFixes, selectModel, publishFix, FixError } from './publish-fix.mjs'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { appendFile } from 'node:fs/promises'
@@ -107,6 +107,8 @@ async function run(args, fix) {
     if (!fix) env.NIMBA_AI_MODE = 'off'
   }
   for (const key of ['GITHUB_OUTPUT', 'GITHUB_ENV', 'GITHUB_PATH', 'GITHUB_STEP_SUMMARY', 'NIMBA_OPTIONS', 'NIMBA_OUTPUTS']) delete env[key]
+  delete env.NIMBA_INLINE_SETTINGS
+  if (inline) env.NIMBA_INLINE_SETTINGS = JSON.stringify(fix.settings)
   const command = inline ? [process.platform === 'win32' ? 'python' : '/usr/bin/python3',
     '-B', join(import.meta.dirname, 'inline_model.py'), process.execPath, ...args] : [process.execPath, ...args]
   const child = spawn(command[0], command.slice(1), { env, stdio: ['ignore', 'pipe', 'ignore'] })
@@ -162,6 +164,7 @@ try {
     if (['INPUT_FIX-TOKEN', 'GITHUB_TOKEN', 'GH_TOKEN'].includes(key) || (token && value === token)) delete process.env[key]
   }
   const { args, outputs, fix } = await inputs(process.env, token)
+  if (object(fix)) fix.settings = selectModel(fix, process.env)
   const { values, applied } = await run(args, fix)
   await publish(outputs, values)
   if (object(fix)) {

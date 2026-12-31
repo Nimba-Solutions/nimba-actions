@@ -2,8 +2,9 @@ import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { isUtf8 } from 'node:buffer'
 import { readFileSync, realpathSync, lstatSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 
+const bundledModel = JSON.parse(readFileSync(new URL('./bundled-model.json', import.meta.url), 'utf8')).model
 const apex = /^force-app\/main\/default\/classes\/[A-Za-z][A-Za-z0-9_]{0,79}\.cls$/
 const sha = /^[a-f0-9]{40}$/
 const maxBytes = 32768
@@ -95,6 +96,30 @@ export async function authorizeFixes(token) {
   }
 }
 
+export function selectModel(pr, env) {
+  const manifest = git('cat-file', 'blob', pr.base + ':nimba.yml').toString('utf8')
+  const bridge = join(dirname(env.NIMBA_CLI), '../recovery/ci.js')
+  let choice
+  try {
+    const input = { manifest, bundledModel, provider: env.NIMBA_AI_PROVIDER, model: env.NIMBA_AI_MODEL }
+    choice = JSON.parse(execFileSync(process.execPath, [bridge, 'settings'], {
+      input: JSON.stringify(input), env: { PATH: env.PATH }, timeout: 30000, stdio: ['pipe', 'pipe', 'ignore'],
+    }))
+  } catch {
+    throw new FixError('Check fix_options.provider and fix_options.model and install Nimba CLI 0.1.0-beta.15 or later.')
+  }
+  if (choice.provider === 'local' && choice.model !== bundledModel) {
+    throw new FixError('The runner bundles ' + bundledModel + '. Set fix_options.provider for a hosted model.')
+  }
+  if (choice.provider === 'openai-compatible' &&
+      (!choice.endpoint?.startsWith('https://') || choice.endpoint !== env.NIMBA_AI_ENDPOINT)) {
+    throw new FixError('Set NIMBA_AI_ENDPOINT to the HTTPS endpoint in fix_options.endpoint.')
+  }
+  const key = choice.provider === 'local' ? '' : env.NIMBA_AI_KEY
+  if (choice.provider !== 'local' && !key) throw new FixError('Pass the NIMBA_AI_KEY secret to the feature workflow.')
+  return { ...choice, key, node: process.execPath, bridge }
+}
+
 function verifiedChanges(events, { merge, head }) {
   const expected = new Map()
   for (const { files, blobs } of events) {
@@ -143,11 +168,11 @@ export async function publishFix(pr, events, override) {
   let headline
   try {
     const manifest = git('cat-file', 'blob', pr.base + ':nimba.yml').toString('utf8')
-    headline = execFileSync('/usr/bin/python3', ['-B', join(import.meta.dirname, 'commit_subject.py')], {
-      input: JSON.stringify({ edits, manifest, override }), encoding: 'utf8', timeout: 600000,
+    headline = execFileSync('/usr/bin/python3', ['-B', join(import.meta.dirname, 'bridge.py')], {
+      input: JSON.stringify({ edits, manifest, override, settings: pr.settings }), encoding: 'utf8', timeout: 600000,
       env: { PATH: '/usr/bin:/bin', RUNNER_TEMP: process.env.RUNNER_TEMP }, stdio: ['pipe', 'pipe', 'ignore'],
     })
-    check(headline && !/[\r\n]/.test(headline))
+    check(headline && !/[\r\n]|nimba-(?:fix|recovery):|\[(?:skip (?:ci|actions)|(?:ci|actions) skip|no ci)\]|skip-checks:/i.test(headline))
   } catch {
     throw new FixError('Could not draft a safe commit subject. Check the model and commit instructions.')
   }

@@ -19,7 +19,20 @@ const scenario = process.env.PR_TEST
 function mockGithub() {
   const execute = childProcess.execFileSync
   childProcess.execFileSync = (cmd, args, opts) => {
-    if (!args[1]?.endsWith('commit_subject.py')) return execute(cmd, args, opts)
+    if (args[1] === 'settings') {
+      const request = JSON.parse(opts.input)
+      assert.equal(request.manifest, 'fix: true')
+      assert.equal(opts.env.NIMBA_AI_KEY, undefined)
+      if (scenario === 'endpoint') return JSON.stringify({ provider: 'openai-compatible', endpoint: 'https://other.example', model: 'custom' })
+      if (scenario === 'nokey') return JSON.stringify({ provider: 'anthropic', model: 'custom' })
+      if (scenario === 'custom') {
+        assert.equal(request.model, 'team')
+        return JSON.stringify({ provider: 'anthropic', model: request.model })
+      }
+      return JSON.stringify({ provider: 'local', model: 'qwen3-4b' })
+    }
+    if (!args[1]?.endsWith('bridge.py')) return execute(cmd, args, opts)
+    assert.equal(JSON.parse(opts.input).settings.model, scenario === 'custom' ? 'team' : 'qwen3-4b')
     const { manifest, edits, override } = JSON.parse(opts.input)
     assert.equal(manifest, 'fix: true')
     assert.equal(edits[0].content, fixed)
@@ -62,7 +75,9 @@ function mockCli() {
     assert.equal(process.env.NIMBA_AI_MODE, 'off')
   } else {
     assert.equal(process.env.NIMBA_FIX_TRUSTED, 'true')
-    assert.equal(process.env.NIMBA_AI_MODEL, 'qwen3-4b')
+    assert.equal(process.env.NIMBA_AI_MODEL, scenario === 'custom' ? 'team' : 'qwen3-4b')
+    assert.equal(process.env.NIMBA_INLINE_SETTINGS, undefined)
+    assert.ok(!Object.values(process.env).includes('provider-secret'))
     assert.ok(!process.argv.includes('--fix'))
     for (const name of ['junit_output', 'json_output']) {
       assert.ok(process.argv.includes('run_tests.' + name + '='))
@@ -118,6 +133,7 @@ function fixture(cwd, name) {
     GITHUB_ACTOR: sender.login, GITHUB_TRIGGERING_ACTOR: sender.login, GITHUB_STEP_SUMMARY: join(cwd, '.git/summary'),
     GITHUB_OUTPUT: join(cwd, '.git/output'),
     GITHUB_TOKEN: token, GH_TOKEN: token, 'INPUT_FIX-TOKEN': name === 'no-token' ? '' : token,
+    NIMBA_AI_MODEL: name === 'custom' ? 'team' : '', NIMBA_AI_KEY: name === 'nokey' ? '' : 'provider-secret',
     'INPUT_FIX-COMMIT-INSTRUCTIONS': name === 'custom' ? 'Use Gitmoji' : '',
     'INPUT_INLINE-PR': 'true', INPUT_FLOW: 'ci_validate_source', INPUT_ORG: 'feature', NIMBA_CLI: import.meta.filename,
   }
@@ -125,7 +141,7 @@ function fixture(cwd, name) {
     { cwd, env, encoding: 'utf8' })
   const log = result.stdout + result.stderr
   const summary = readFileSync(env.GITHUB_STEP_SUMMARY, 'utf8')
-  assert.doesNotMatch(log + summary, /private-value/)
+  assert.doesNotMatch(log + summary, /private-value|provider-secret/)
   const mutation = join(cwd, '.git/mutation')
   const output = existsSync(env.GITHUB_OUTPUT) ? readFileSync(env.GITHUB_OUTPUT, 'utf8') : ''
   return { head, status: result.status, log, summary, output, started: existsSync(join(cwd, '.git/started')),
@@ -136,7 +152,7 @@ if (scenario) {
   if (process.argv[1] === import.meta.filename) mockCli()
   else mockGithub()
 } else {
-  for (const name of ['custom', 'unsafe']) {
+  for (const name of ['custom', 'unsafe', 'endpoint', 'nokey']) {
     test('commit instructions · ' + name, t => {
       const cwd = mkdtempSync(join(tmpdir(), 'nimba-pr-'))
       t.after(() => rmSync(cwd, { recursive: true, force: true }))
