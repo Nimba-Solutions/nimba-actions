@@ -60,7 +60,7 @@ jobs:
         run: node "$NIMBA_CLI" org create feature
       - name: Deploy source and run Apex tests
         id: execute
-        uses: Nimba-Solutions/nimba-actions/run@v0.14.0
+        uses: Nimba-Solutions/nimba-actions/run@v0.14.1
         with:
           flow: ci_validate_source
           inline-pr: ${{ inputs.writer-prs && github.event_name == 'pull_request' && github.event.sender.type == 'User' && !inputs.capture-failure }}

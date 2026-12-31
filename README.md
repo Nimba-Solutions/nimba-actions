@@ -226,7 +226,7 @@ The `run` action accepts either a flow or a task. Pass overrides as a JSON objec
 
 ### Automatic fixes during a run
 
-With Nimba CLI `0.1.0-beta.12` and `feature.yml@v0.14.0`, add `fix: true` to the default branch’s `nimba.yml`. The feature caller needs `contents: write`, `actions: read`, `pull-requests: read` and `writer-prs: true`. Leave `capture-failure` off. Allow `synchronize` events from `github-actions[bot]` so the next run can validate the new commit.
+With Nimba CLI `0.1.0-beta.12` and `feature.yml@v0.14.1`, add `fix: true` to the default branch’s `nimba.yml`. The feature caller needs `contents: write`, `actions: read`, `pull-requests: read` and `writer-prs: true`. Leave `capture-failure` off. Allow `synchronize` events from `github-actions[bot]` so the next run can validate the new commit.
 
 The source job can fix a missing identifier when a writer opens a same-repository PR that changes only existing Apex implementation classes in `force-app/main/default/classes`. The runner downloads a local model on the first diagnosis request. Nimba retries deployment in the same scratch org and continues the flow. After validation passes, the action checks the PR revision and file contents again, commits the fix and links to it in the summary. A failed write fails the job.
 

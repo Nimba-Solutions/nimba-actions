@@ -60,6 +60,8 @@ async function inputs(env, token) {
   const args = [cli, flow ? 'flow' : 'task', 'run', flow || task, '--json', '--no-prompt']
   const outputs = entries(env.NIMBA_OUTPUTS)
   const fix = await allowFixes(env, flow || task, outputs, args, token)
+  // The validation summary comes from events. Reports would dirty the exact source tree being verified.
+  if (object(fix)) args.push('-o', 'run_tests.junit_output=', '-o', 'run_tests.json_output=')
   if (org?.startsWith('-')) throw new InputError('An org name cannot begin with a dash.')
   if (org) args.push('--org', org)
   const hub = env.NIMBA_PACKAGE_HUB_ID

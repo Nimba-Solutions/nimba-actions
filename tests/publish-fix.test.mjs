@@ -50,6 +50,9 @@ function mockCli() {
     assert.equal(process.env.NIMBA_FIX_TRUSTED, 'true')
     assert.equal(process.env.NIMBA_AI_MODEL, 'qwen3-4b')
     assert.ok(!process.argv.includes('--fix'))
+    for (const name of ['junit_output', 'json_output']) {
+      assert.ok(process.argv.includes('run_tests.' + name + '='))
+    }
     if (scenario !== 'clean') {
       writeFileSync(path, scenario === 'tampered' ? fixed + '// other change' : fixed.replaceAll('\n', '\r\n'))
       if (scenario === 'extra') writeFileSync('unrelated', 'unrelated')
