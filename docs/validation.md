@@ -10,11 +10,11 @@ Nimba posts the fix notice as soon as the source job publishes a correction and 
 | --- | --- |
 | ⚠️ Automatic fix committed | Review the linked Apex diff. If GitHub shows **Approve workflows**, a writer must approve the run. This allows CI to start. Code review is separate. |
 | ✅ Nimba automatically fixed a validation failure | The corrected commit passed a fresh validation run. Review the fix before merging. |
-| ✅ Nimba validation passed | Check any remaining reviews and other workflows. |
-| ❌ Validation or publication failed | Open the run summary. The author should correct source or test failures. If the fix could not be published, check the branch before retrying. |
+| ✅ Nimba · Feature validation passed | Check any remaining reviews and other workflows. |
+| ❌ Nimba · Feature validation failed | Open the run summary. The author should correct source or test failures. If the fix could not be published, check the branch before retrying. |
 | Package build, installation or tests failed or did not finish | Open the package job in the linked run, resolve the issue and rerun validation. |
 | ❌ Setup or cleanup failed | A maintainer should check access, the Dev Hub and any leftover scratch orgs, then rerun. |
-| Expected, pending or cancelled | Check the latest commit for a queued run or approval prompt. If no run started, check the caller and its event filters. Rerun cancelled validation on the current commit. |
+| Expected, pending, cancelled or incomplete | Check the latest commit for a queued run or approval prompt. If no run started, check the caller and its event filters. Rerun cancelled or incomplete validation on the current commit. |
 
 ## Install the feature workflow
 
@@ -40,7 +40,7 @@ jobs:
   feature:
     name: Feature validation
     if: github.event.pull_request.head.repo.full_name == github.repository
-    uses: Nimba-Solutions/nimba-actions/.github/workflows/feature.yml@v0.16.0
+    uses: Nimba-Solutions/nimba-actions/.github/workflows/feature.yml@v0.16.1
     with:
       writer-prs: true
 ```
