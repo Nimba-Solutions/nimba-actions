@@ -5,14 +5,14 @@ const sha = /^[a-f0-9]{40}$/
 function result(env, fixed, verifiedBot, commit) {
   const cleanup = env.CLEANUP === 'failure'
     ? 'A maintainer should check the Dev Hub for an abandoned scratch org.' : ''
-  const review = 'Review the [automatic fix](' + commit + ') in the Apex diff.'
+  const review = 'Review the [automatic fix](' + commit + ').'
   if (fixed) return [
     'pending', 'Automatic fix committed · waiting for fresh validation',
     'The original source failed validation. The retry passed with the fix.',
     review + ' If GitHub shows **Approve workflows**, a repository writer must approve the run. Wait for the new commit to pass validation.', cleanup
   ]
   if (env.RESULT === 'cancelled') return [
-    'error', 'Validation cancelled', 'A maintainer should rerun validation on the latest commit.', cleanup
+    'error', 'Source validation cancelled', 'A maintainer should rerun validation on the latest commit.', cleanup
   ]
   if (env.PREPARE !== 'success') return [
     'failure', 'Setup failed', 'A maintainer should check PR access, required approvals and Dev Hub sign-in in the setup log.'
@@ -30,7 +30,7 @@ function result(env, fixed, verifiedBot, commit) {
   ]
   if (cleanup) return ['failure', 'Scratch org cleanup failed', cleanup, 'Rerun validation after cleanup.']
   if (env.RESULT !== 'success' || env.CLEANUP !== 'success') return [
-    'error', 'Validation incomplete', 'A maintainer should check the run and retry validation.'
+    'error', 'Source validation incomplete', 'A maintainer should check the run and retry validation.'
   ]
   if (env.TEST_PACKAGE === 'true') {
     for (const [outcome, stage] of [[env.BUILD, 'Package build'], [env.INSTALL, 'Package installation and tests']]) {
@@ -42,11 +42,11 @@ function result(env, fixed, verifiedBot, commit) {
       ]
     }
   } else if (env.TEST_PACKAGE !== 'false' || env.BUILD !== 'skipped' || env.INSTALL !== 'skipped') {
-    return ['error', 'Validation incomplete', 'Check the package configuration and rerun validation.']
+    return ['error', 'Package validation incomplete', 'Check the package configuration and rerun validation.']
   }
   return verifiedBot
     ? ['success', 'Nimba automatically fixed a validation failure', 'The corrected commit passed a fresh validation run.']
-    : ['success', 'Nimba validation passed']
+    : ['success', 'Feature validation passed']
 }
 
 async function updateComment(request, number, body, current) {
@@ -97,19 +97,23 @@ export async function reportValidation(env, event, request) {
   if (fixed) {
     // The retry passed on a different tree. Record the original result even if the fix has already been tested.
     await request('statuses/' + pr.head.sha, 'POST', {
-      state: 'failure', context, description: 'Source validation failed. Fixed in ' + head.slice(0, 7) + '.', target_url: commit
+      state: 'failure', context, description: 'Feature validation failed. Fixed in ' + head.slice(0, 7) + '.', target_url: commit
     })
     // A delayed publisher must never replace a completed check on the new revision.
     const latest = await request('commits/' + head + '/status?per_page=100')
     if (latest.statuses.some(s => s.context === context)) return
   }
+  const outcome = state === 'failure' ? 'failed'
+    : state === 'error' ? ([env.RESULT, env.BUILD, env.INSTALL].includes('cancelled') ? 'cancelled' : 'incomplete') : ''
+  const summary = outcome ? 'Feature validation ' + outcome : description
   const checks = url + '/pull/' + pr.number + '/checks'
   await request('statuses/' + head, 'POST', {
-    state, context, description, target_url: fixed ? checks : run
+    state, context, description: summary, target_url: fixed ? checks : run
   })
 
   const icon = { success: '✅', pending: '⚠️', failure: '❌', error: '⏹️' }[state]
-  const heading = state === 'success' ? description : 'Nimba · ' + description
+  const heading = bot && state === 'success' ? summary : 'Nimba · ' + summary
+  if (summary !== description) notes.unshift('**' + description + '.**')
   const links = bot && state === 'success'
     ? '[View automatic fix](' + commit + ') · [View validation run](' + run + ')'
     : (fixed ? '[Original ' + pr.head.sha.slice(0, 7) + '](' + url + '/commit/' + pr.head.sha + ') → ' : '') +

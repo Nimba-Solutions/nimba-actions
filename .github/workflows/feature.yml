@@ -68,7 +68,7 @@ jobs:
         run: node "$NIMBA_CLI" org create feature
       - name: Deploy source and run Apex tests
         id: execute
-        uses: Nimba-Solutions/nimba-actions/run@v0.16.0
+        uses: Nimba-Solutions/nimba-actions/run@v0.16.1
         with:
           flow: ci_validate_source
           inline-pr: ${{ inputs.writer-prs && github.event_name == 'pull_request' && github.event.sender.type == 'User' && !inputs.capture-failure }}
@@ -90,7 +90,7 @@ jobs:
 
       - name: Report the automatic fix on the pull request
         if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && steps.execute.outputs.fixed-sha != ''
-        uses: Nimba-Solutions/nimba-actions/validation@v0.16.0
+        uses: Nimba-Solutions/nimba-actions/validation@v0.16.1
         env:
           GH_TOKEN: ${{ github.token }}
           FIXED_SHA: ${{ steps.execute.outputs.fixed-sha }}
@@ -187,7 +187,7 @@ jobs:
       statuses: write
     steps:
       - name: Update the PR comment and commit status
-        uses: Nimba-Solutions/nimba-actions/validation@v0.16.0
+        uses: Nimba-Solutions/nimba-actions/validation@v0.16.1
         env:
           GH_TOKEN: ${{ github.token }}
           RESULT: ${{ needs.source.result }}

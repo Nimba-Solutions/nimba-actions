@@ -45,7 +45,7 @@ test('the retry leaves the fix pending until a fresh run verifies it and updates
   assert.equal(f.statuses.length, 2)
   assert.deepEqual(f.statuses[0], {
     path: 'statuses/' + head, state: 'failure', context,
-    description: 'Source validation failed. Fixed in bbbbbbb.',
+    description: 'Feature validation failed. Fixed in bbbbbbb.',
     target_url: 'https://github.com/' + repo + '/commit/' + fix
   })
   assert.equal(f.statuses[1].path, 'statuses/' + fix)
@@ -76,7 +76,7 @@ test('a clean package run includes all enabled jobs', async () => {
   Object.assign(f.env, { TEST_PACKAGE: 'true', BUILD: 'success', INSTALL: 'success' })
   await f.run()
   assert.equal(f.statuses[0].state, 'success')
-  assert.match(f.comments[1].body, /✅ Nimba validation passed/)
+  assert.match(f.comments[1].body, /✅ Nimba · Feature validation passed/)
   assert.doesNotMatch(f.comments[1].body, /automatic fix|Apex tests/i)
 })
 
@@ -95,6 +95,9 @@ for (const [build, install, match] of [
   Object.assign(f.env, { TEST_PACKAGE: 'true', BUILD: build, INSTALL: install })
   await f.run()
   assert.ok(['error', 'failure'].includes(f.statuses[0].state))
+  const outcome = f.statuses[0].state === 'failure' ? 'failed' : match.source.includes('cancelled') ? 'cancelled' : 'incomplete'
+  assert.equal(f.statuses[0].description, 'Feature validation ' + outcome)
+  assert.ok(f.comments[1].body.includes('Nimba · Feature validation ' + outcome + '\n'))
   assert.match(f.comments[1].body, match)
   assert.doesNotMatch(f.comments[1].body, /✅|passed a fresh validation/)
 })
@@ -112,6 +115,9 @@ for (const [env, match] of [
   Object.assign(f.env, env)
   await f.run()
   assert.ok(['failure', 'error'].includes(f.statuses[0].state))
+  const outcome = f.statuses[0].state === 'failure' ? 'failed' : match.source.includes('cancelled') ? 'cancelled' : 'incomplete'
+  assert.equal(f.statuses[0].description, 'Feature validation ' + outcome)
+  assert.ok(f.comments[1].body.includes('Nimba · Feature validation ' + outcome + '\n'))
   assert.match(f.comments[1].body, match)
 })
 
