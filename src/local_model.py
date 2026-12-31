@@ -73,7 +73,7 @@ def local_model(temp):
     fetch(MODEL_URL, MODEL_SHA, weights)
     with tempfile.TemporaryDirectory(dir=temp) as tmp, tempfile.TemporaryFile(dir=tmp) as timings:
         root = Path(tmp)
-        archive = root / "server.tar.gz"
+        archive = Path(temp) / "nimba-llama-b13805.tar.gz"
         fetch(SERVER_URL, SERVER_SHA, archive)
         subprocess.run(["tar", "-xf", archive, "--strip-components=1"], cwd=root,
                        env=SYSTEM, timeout=30, check=True)

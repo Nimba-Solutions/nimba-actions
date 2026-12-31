@@ -63,16 +63,16 @@ const phases = new Map([
 // Recovery summaries may contain model output. Only display fixed explanations.
 const stopped = new Map([
   ['The proposed edit did not match the checked-out Apex source or the reported identifier.',
-    'The proposed edit did not match the source or the reported identifier. Check the name on the failing line.'],
-  ['The model declined to propose a fix.', 'The model declined to propose a fix. Review the failing line and correct it manually.'],
+    'The proposed edit did not match the source or the reported identifier.'],
+  ['The model declined to propose a fix.', 'The model declined to propose a fix.'],
   ['The cited locations must identify an eligible Apex implementation.',
-    'The cited locations did not identify an eligible Apex class. Review the compiler errors in the implementation.'],
-  ['No missing Apex identifier to fix.', 'Automatic fixes require a missing Apex identifier. Review the deployment error.'],
-  ['Diagnosis only. No verified automatic fix is available for this task.', 'This task only supports diagnosis in this run. Review the failure and correct it manually.'],
-  ['No fix passed verification.', 'No fix passed verification. Review the failing code and submit a correction.'],
+    'The cited locations did not identify an eligible Apex class.'],
+  ['No missing Apex identifier to fix.', 'Automatic fixes require a missing Apex identifier.'],
+  ['Diagnosis only. No verified automatic fix is available for this task.', 'Diagnosis only for this task.'],
+  ['No fix passed verification.', 'No fix passed verification.'],
   ['The patch failed the secret check.', 'The proposed fix failed the secret check. Review the source for exposed credentials.'],
   ['Could not apply the verified Apex repair. Check the current revision and local changes.', 'The patch could not be applied. Check the revision and local changes.'],
-  ['Recovery cancelled.', 'Recovery was cancelled. Rerun validation when ready.'],
+  ['Recovery cancelled.', 'Cancelled.'],
   ['Recovery could not finish. Check model access, the project settings and the checkout.', 'Check model access, the project settings and the checkout.'],
 ])
 
@@ -173,8 +173,7 @@ export class Report {
     const original = 'https://github.com/' + repo + '/commit/' + head
     const sha = /\/commit\/([0-9a-f]{40})$/.exec(url)[1]
     this.fix = { number, original, head, url, sha }
-    console.log('::warning::Fixed automatically. Validation failed on ' + original +
-      ' and passed after the fix. Review the Apex changes at ' + url + ' and wait for fresh validation. GitHub may require approval from a repository writer.')
+    console.log('::warning::Fixed automatically. ' + original + ' → ' + url)
   }
 
   start(name) {
@@ -204,9 +203,9 @@ export class Report {
       const title = 'Recovery' + (path ? ' · Step ' + path : '') + ' · Attempt ' + row.attempt
       line('  ' + paint(row.phase === 'stopped' ? 'ignored' : 'active', title), phase)
       if (row.phase === 'stopped') {
-        const reason = stopped.get(row.summary) ?? 'Review the failed step and correct the source or configuration manually.'
-        console.log('    ' + reason)
-        this.recovery.set(title, 'Recovery stopped. ' + reason)
+        const reason = stopped.get(row.summary)
+        if (reason) console.log('    ' + reason)
+        this.recovery.set(title, reason ?? 'Stopped')
       } else if (row.phase === 'applied') this.recovery.set(title, phase)
       return
     }
@@ -289,12 +288,9 @@ export class Report {
     const markdown = ['### ' + heading + (time ? ' in ' + time : ''), '']
     if (this.fix) {
       const { original, head, url, sha } = this.fix
-      markdown.push(`[Original commit \`${head.slice(0, 7)}\`](${original}) failed validation. The retry passed with [fix \`${sha.slice(0, 7)}\`](${url}).`, '',
-        'Review the Apex changes and wait for a fresh validation run on the new commit. GitHub may require approval from a repository writer.', '')
-    } else if (this.publicationFailed) {
-      markdown.push('Validation passed in the runner’s working tree. Check the PR branch before rerunning the workflow.', '')
+      markdown.push('[Original `' + head.slice(0, 7) + '`](' + original + ') → [Fix `' + sha.slice(0, 7) + '`](' + url + ')', '')
     }
-    if (!success && !this.errors.size) this.errors.add(diagnosis(end?.error) || 'Nimba could not complete the run. Check the failed step in the job log.')
+    if (!success && !this.errors.size) this.errors.add(diagnosis(end?.error) || 'Missing failure details.')
     if (this.errors.size) {
       markdown.push(success ? '> **Ignored failures**' : '> **Failure details**')
       for (const error of this.errors) markdown.push('>', '> ' + error)

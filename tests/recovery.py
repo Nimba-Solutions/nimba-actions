@@ -170,11 +170,14 @@ class Guards(unittest.TestCase):
         self.pr["head"]["sha"] = revision
         failure = dict(revision=dict(identity["revision"], head=revision), evidence=[
             dict(code="DEPLOY_FAILED", missingSymbol="cout", location=dict(path=path, line=2))])
-        with patch.object(commit, "check_tree"), patch.object(commit, "request", return_value=self.pr), \
+        (self.dir / "nimba.yml").write_text("fix: true")
+        with patch.object(commit, "generate", return_value="fix(apex): correct cout to count in Example") as model, \
+                patch.object(commit, "check_tree"), patch.object(commit, "request", return_value=self.pr), \
                 patch.object(commit, "commit", return_value=tested) as send:
             self.assertEqual(commit.apply(self.dir, failure, self.run_data, 2), tested)
+            model.assert_called_once_with([dict(path=path, original=before, content=after)], "fix: true", "")
             send.assert_called_once_with(self.pr, revision, [
-                dict(path=path, contents=base64.b64encode(after.encode()).decode())], 2, 3)
+                dict(path=path, contents=base64.b64encode(after.encode()).decode())], "fix(apex): correct cout to count in Example", 2, 3)
             failure["evidence"][0]["location"]["path"] = "unrelated.cls"
             with self.assertRaises(ValueError):
                 commit.apply(self.dir, failure, self.run_data, 2)
@@ -186,16 +189,17 @@ class Guards(unittest.TestCase):
                 patch.object(commit.urllib.request, "build_opener") as opener:
             opener.return_value.open.return_value.__enter__.return_value = io.StringIO(json.dumps(
                 {"data": {"createCommitOnBranch": {"commit": {"oid": tested}}}}))
-            self.assertEqual(commit.commit(self.pr, head, [], 1, 3), tested)
+            self.assertEqual(commit.commit(self.pr, head, [], "fix(crm): correct cout to count", 1, 3), tested)
             self.assertEqual(opener.return_value.open.call_args.args[0].get_header("Authorization"), "Bearer app")
             payload = json.loads(opener.return_value.open.call_args.args[0].data)["variables"]["input"]
             self.assertEqual(payload["expectedHeadOid"], head)
+            self.assertEqual(payload["message"]["headline"], "fix(crm): correct cout to count")
             self.assertEqual(payload["message"]["body"], "nimba-recovery: 123 (attempt 1/3)")
             self.assertEqual(source.repair_marker(os.environ, 2, 2), "nimba-recovery: 123 (attempt 2/2)")
             self.assertEqual(payload["branch"]["branchName"], "dev")
             for change in [dict(ref="main"), dict(sha=base), dict(repo=dict(full_name="fork/app"))]:
                 with patch.dict(self.pr["head"], change), self.assertRaises(ValueError):
-                    commit.commit(self.pr, head, [], 1, 3)
+                    commit.commit(self.pr, head, [], "fix(crm): correct cout to count", 1, 3)
             opener.return_value.open.assert_called_once()
 
     def test_only_feature_validates_and_recovery_has_no_salesforce_access(self):
@@ -291,9 +295,9 @@ class Guards(unittest.TestCase):
 
     def test_commit_policy_requires_enabled_repair_and_commit(self):
         # Simulate the normalized settings returned by the CLI's Flowkit dependency.
-        package = self.dir / "node_modules/@db-lyon/flowkit"
+        package = self.dir / "dist"
         package.mkdir(parents=True)
-        (package / "recovery.js").write_text("""
+        (package / "fix-config.js").write_text("""
             exports.recoveryConfig = text => {
               const { fix, fix_options } = JSON.parse(text)
               return { ...fix_options, enabled: fix === true, mode: fix === true ? 'repair' : 'off' }
@@ -307,7 +311,7 @@ class Guards(unittest.TestCase):
                 if fix is not None:
                     settings["fix"] = fix
                 manifest.write_text(json.dumps(settings))
-                result = subprocess.run(["node", root / "src/policy.mjs", self.dir / "cli", manifest],
+                result = subprocess.run(["node", root / "src/policy.mjs", package / "cli/index.js", manifest],
                                         capture_output=True, text=True)
                 self.assertEqual(result.returncode == 0, allowed, result.stderr)
                 self.assertEqual(result.stdout.strip(), "4" if allowed else "")

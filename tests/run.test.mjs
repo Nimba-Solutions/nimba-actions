@@ -131,13 +131,13 @@ else {
 
   test('explains only recognized recovery stops and never prints model text', () => {
     for (const [STOP, explanation] of [
-      ['The proposed edit did not match the checked-out Apex source or the reported identifier.', /Check the name on the failing line/],
+      ['The proposed edit did not match the checked-out Apex source or the reported identifier.', /did not match the source/],
       ['The model declined to propose a fix.', /The model declined to propose a fix/],
       ['The cited locations must identify an eligible Apex implementation.', /did not identify an eligible Apex class/],
       ['No missing Apex identifier to fix.', /Automatic fixes require a missing Apex identifier/],
       ['No fix passed verification.', /No fix passed verification/],
       ['The patch failed the secret check.', /failed the secret check/],
-      ['No fix passed verification.\n::error::private-value', /Review the failed step/],
+      ['No fix passed verification.\n::error::private-value', /stopped/i],
     ]) {
       const result = run({ NIMBA_FLOW: 'ci_validate_source' }, { STOP, FAILED: 'yes' })
       assert.equal(result.status, 1)

@@ -7,6 +7,7 @@ import subprocess
 import urllib.parse
 import urllib.request
 
+from commit_subject import generate
 from source_run import NoRedirect, number, repair_marker, request, require, sha
 
 CLASS = re.compile(r"force-app/main/default/classes/[a-zA-Z][a-zA-Z0-9_]{0,79}\.cls")
@@ -66,7 +67,7 @@ def changes(directory, report):
     paths = git("diff", "--cached", "--no-renames", "--name-only", "-z", head).decode().split("\0")[:-1]
     require(0 < len(paths) <= 5)
     allowed = {fact.get("location", {}).get("path") for fact in report["evidence"] if fact["code"] == "DEPLOY_FAILED"}
-    additions = []
+    additions, edits = [], []
     for path in paths:
         require(CLASS.fullmatch(path) and path in allowed)
         versions = []
@@ -76,11 +77,13 @@ def changes(directory, report):
             versions.append(content)
         facts = [item for item in report["evidence"] if item.get("location", {}).get("path") == path]
         content = identifier_change(*versions, facts)
+        edits.append(dict(path=path, original=versions[0].decode(), content=content.decode()))
         additions.append({"path": path, "contents": base64.b64encode(content).decode()})
-    return additions
+    subject = generate(edits, (directory / "nimba.yml").read_text(), os.environ.get("FIX_COMMIT_INSTRUCTIONS", ""))
+    return additions, subject
 
 
-def commit(pr, head, additions, index, limit):
+def commit(pr, head, additions, subject, index, limit):
     repo = os.environ["GITHUB_REPOSITORY"]
     branch = pr["head"]["ref"]
     require(pr["state"] == "open" and pr["head"]["sha"] == sha(head))
@@ -88,7 +91,7 @@ def commit(pr, head, additions, index, limit):
     require(not branch.startswith(("refs/", "release/", "beta/")))
     require(not request("branches/" + urllib.parse.quote(branch, safe=""))["protected"])
     payload = dict(branch=dict(repositoryNameWithOwner=repo, branchName=branch), expectedHeadOid=head,
-                   fileChanges=dict(additions=additions), message=dict(headline="Repair Apex source after failed validation",
+                   fileChanges=dict(additions=additions), message=dict(headline=subject,
                    body=repair_marker(os.environ, index, limit)))
     req = urllib.request.Request("https://api.github.com/graphql",
                                  data=json.dumps(dict(query=MUTATION, variables=dict(input=payload))).encode(),
@@ -105,8 +108,8 @@ def apply(directory, report, run, index):
     require(1 <= index <= limit)
     check_tree(rev["base"], rev["tested"])
     check_tree(rev["base"], rev["head"])
-    additions = changes(directory, report)
+    additions, subject = changes(directory, report)
     path = "pulls/" + str(number(run["pull_requests"][0]["number"]))
     pr = request(path)
     require(pr["base"]["sha"] == rev["base"] and pr["merge_commit_sha"] == rev["tested"])
-    return commit(pr, rev["head"], additions, index, limit)
+    return commit(pr, rev["head"], additions, subject, index, limit)

@@ -1,17 +1,17 @@
 # Nimba Actions
 
-Validate Salesforce changes on pull requests, publish tested unlocked betas and promote a specific version after approval. The [four example workflows](examples/) use Nimba Actions `v0.17.1` for feature validation and `v0.17.0` for releases. Start with feature validation if you only need PR checks.
+Validate Salesforce changes on pull requests, publish tested unlocked betas and promote a specific version after approval. The [four example workflows](examples/) use Nimba Actions `v0.17.2`. Start with feature validation if you only need PR checks.
 
 ## Before the first run
 
 Commit `nimba.yml` and scratch org definitions for `feature` and `release` in your Salesforce repository. The Dev Hub must support scratch orgs. Enable unlocked packaging if you build packages. Allow GitHub Actions to use the shared workflows in `Nimba-Solutions/nimba-actions`.
 
-The CLI release is private. Confirm that your team has read access to `Nimba-Solutions/nimba` before installing these workflows. Under **Settings → Secrets and variables → Actions**, set two repository variables from the [Nimba CLI release](https://github.com/Nimba-Solutions/nimba/releases/tag/v0.1.0-beta.13).
+The CLI release is private. Confirm that your team has read access to `Nimba-Solutions/nimba` before installing these workflows. Under **Settings → Secrets and variables → Actions**, set two repository variables from the [Nimba CLI release](https://github.com/Nimba-Solutions/nimba/releases/tag/v0.1.0-beta.14).
 
 | Variable | Value |
 | --- | --- |
-| `NIMBA_VERSION` | `0.1.0-beta.13` without a leading `v` |
-| `NIMBA_SHA256` | `76a1188ca6c8bdee1ed1bb9edc32381897ea411462e413a943b23196e0778e10` |
+| `NIMBA_VERSION` | `0.1.0-beta.14` without a leading `v` |
+| `NIMBA_SHA256` | `a5033d5e48bc89b84a124827c960cda0351c584149f428806965c2d2a0756f90` |
 
 Under **Settings → Environments**, create the environments for the stages you use. Set `NIMBA_HUB_ID` to the Salesforce Dev Hub ID (`00D`) and `NIMBA_PACKAGE_ID` to the 18-character unlocked package ID (`0Ho`) where listed.
 
@@ -54,8 +54,6 @@ Use the feature caller’s `with` block to set PR policy. Set automatic fixes in
 | `capture-failure` | Feature caller | Save diagnostics after source failure. Disables automatic fixes for that run. |
 | `fix` | `nimba.yml` | Allow automatic fixes on eligible Apex changes. The bot’s follow-up run always has fixes disabled. |
 
-For a source-only rollout, set `test-package: false` in the caller. To test the package on every PR, set it to `true`. For the first run, leave `fix` off and confirm that source validation succeeds.
-
 ## Validate and release
 
 1. Run **Nimba · Feature validation** on the default branch. Clear **Also build and test an unlocked feature package** for a source-only trial. Then open a PR and check **Nimba / Validated revision** on its latest commit.
@@ -64,17 +62,6 @@ For a source-only rollout, set `test-package: false` in the caller. To test the 
 4. Run **Nimba · Stable validation and promotion** with both IDs on the default branch. Check the version and review the stable validation result before approving promotion.
 
 Revalidation and promotion require the default branch to match the tested commit. Build another beta if that branch has advanced or the tested beta artifact has expired. If a runner stops before cleanup, check the Dev Hub for abandoned scratch orgs.
-
-## Read the results
-
-| PR comment or run summary | What passed |
-| --- | --- |
-| **Nimba · Feature validation passed** | Source validation and all enabled feature package jobs passed for the current PR revision. |
-| **Nimba · Beta validation passed** | The beta was built, installed, tested and recorded. For standalone revalidation, the existing record was verified and installation and tests passed again. |
-| **Nimba · Stable validation passed** | The exact beta passed the scratch test before promotion. Approval is still required under the recommended environment rules. |
-| **Nimba · Stable promotion completed** | Salesforce promoted the version. Check the publication job for the GitHub release and installation links. |
-
-GitHub deployment records track these jobs. Installing the package in a customer org is a separate operation.
 
 ## Reference
 

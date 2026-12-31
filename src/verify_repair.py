@@ -10,7 +10,7 @@ if __name__ == "__main__":
     actor = environ["ACTOR"]
     record = request("commits/" + head)
     message = record["commit"]["message"].strip()
-    marker = re.fullmatch(r"Fix Apex after source validation\n\nnimba-fix: ([1-9]\d*) \(PR #([1-9]\d*)\)", message)
+    marker = re.fullmatch(r"[^\r\n]+\n\nnimba-fix: ([1-9]\d*) \(PR #([1-9]\d*)\)", message)
     if marker:
         require(marker[2] == environ["PR"] and record["author"]["login"] == actor)
         require(record["commit"]["verification"]["verified"])

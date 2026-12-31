@@ -1,20 +1,13 @@
 # Pull request validation
 
-**Look for Nimba / Validated revision on the latest commit.** If the run summary says **Fixed automatically**, the retry passed and Nimba committed the fix. The new commit still needs a clean run. Nimba updates one comment on the PR with the result, commit and run links.
+**Nimba / Validated revision** tracks the latest PR commit. The original commit stays red after an automatic fix. The correction stays pending until source validation and any enabled package jobs finish.
 
-On the Commits tab, the original commit shows a failed status with a link to the correction. The corrected commit stays pending until a fresh run reports its result. Both Actions runs and both Feature Validation deployments can show success because the first run completed its retry.
-
-Nimba posts the fix notice as soon as the source job publishes a correction and finishes cleanup. On the new commit, **Report validation result** waits for source validation and every enabled package job. It updates the same comment and the commit status. A failed, cancelled or skipped required job prevents success. Other workflows and human reviews report separately.
-
-| What you see | What to do |
+| Blocker | Action |
 | --- | --- |
-| ⚠️ Automatic fix committed | Review the linked Apex diff. If GitHub shows **Approve workflows**, a writer must approve the run. This allows CI to start. Code review is separate. |
-| ✅ Nimba automatically fixed a validation failure | The correction passed every enabled job in the feature workflow. |
-| ✅ Nimba · Feature validation passed | Check any remaining reviews and other workflows. |
-| ❌ Nimba · Feature validation failed | Open the run summary. The author should correct source or test failures. If the fix could not be published, check the branch before retrying. |
-| Package build, installation or tests failed or did not finish | Open the package job in the linked run, resolve the issue and rerun validation. |
-| ❌ Setup or cleanup failed | A maintainer should check access, the Dev Hub and any leftover scratch orgs, then rerun. |
-| Expected, pending, cancelled or incomplete | Check the latest commit for a queued run or approval prompt. If no run started, check the caller and its event filters. Rerun cancelled or incomplete validation on the current commit. |
+| **Approve workflows** | A repository writer must approve the bot run. |
+| No run for the latest commit | Check the caller’s event filters, including `synchronize`. |
+| Fix publication failed | Check the PR branch for the correction before retrying. |
+| Cleanup failed | Check the Dev Hub for an abandoned scratch org. |
 
 ## Install the feature workflow
 
@@ -26,19 +19,30 @@ For review-based validation, set `writer-prs: false`, configure required reviewe
 
 ## Enable automatic fixes
 
-Use Nimba CLI `0.1.0-beta.13` and add `fix: true` at the top level of `nimba.yml`. Leave `capture-failure` off and remove separate recovery callers.
+Use Nimba CLI `0.1.0-beta.14` or later and add `fix: true` at the top level of `nimba.yml`. Leave `capture-failure` off and remove separate recovery callers.
 
 The source job can fix a missing identifier when a writer opens a same-repository PR that changes only existing Apex implementation classes in `force-app/main/default/classes`. The runner downloads a local model on the first diagnosis request. Nimba retries deployment in the same scratch org and continues the flow. After validation passes, the action checks the PR revision and file contents again, commits the fix and links to it in the summary. A failed write fails the job.
 
-GitHub can require approval to run validation on a commit from the repository token. Bot runs validate the new revision with automatic fixes disabled. Package jobs, fork PRs, protected head branches and runs requesting outputs cannot publish fixes.
+The local model uses Conventional Commits by default. To change the convention for the project, replace `fix: true` on the base branch with this block.
+
+```yaml
+fix:
+  enabled: true
+  commit:
+    instructions: |
+      Use Gitmoji. Start bug fixes with 🐛 and name the affected class.
+      Keep the subject under 72 characters.
+```
+
+For an exception, set `jobs.feature.with.fix-commit-instructions` in the calling workflow. It replaces the project instructions. Nimba rejects multiline subjects and CI skip directives, and adds its own verification reference.
+
+Bot runs validate the new revision with automatic fixes disabled. Package jobs, fork PRs, protected head branches and runs requesting outputs cannot publish fixes.
 
 ## Verify the setup on a draft PR
 
-Start with a branch that passes validation. Change only an existing Apex implementation class. Misspell a reference to a local variable, leave its declaration intact and open a draft PR. Keep the draft unmerged.
+Start with a branch that passes validation. Change only an existing Apex implementation class. Misspell a reference to a local variable, leave its declaration intact and open a draft PR.
 
-1. Check the original run for the compiler error. If Nimba cannot verify a correction, the run stays failed. Open the summary for the reason.
-2. If the retry passes, inspect the bot commit. The original revision stays red and the correction waits for independent validation. Approve the workflow if GitHub asks.
-3. Check the latest commit for **Nimba / Validated revision**. After every enabled job passes, the same comment links to the fix and the fresh run. Close the draft when you finish testing.
+Check that the bot changed only the misspelled identifier. The PR comment should link to the compiler error, the diff and the independent run. Close the draft without merging.
 
 ## Save diagnostics instead of applying fixes
 
@@ -54,6 +58,6 @@ A repository administrator sets this up once. The workflow has no repository adm
 4. If you always set `test-package: true`, also require **Build feature package** and **Install and test feature package** under that caller. The combined status also includes both package jobs when enabled.
 5. Protect workflow files and `nimba.yml` through required code owner review. Limit bypass access. Selecting GitHub Actions as the source still allows other workflows with write permission to post statuses.
 
-Verify enforcement on a draft PR. A fix should leave the new commit pending until fresh validation finishes. A skipped job cannot publish a successful Nimba status. If the base changes during a run, update the PR branch and validate again. A failed status write fails the job. If only the comment fails, use the commit status and run summary.
+If the base changes during a run, update the PR branch and validate again. A failed status write fails the job. If only the comment fails, use the commit status and run summary.
 
 [GitHub required checks](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks) · [Workflow approval for token events](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow)

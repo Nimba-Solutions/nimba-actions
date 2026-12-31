@@ -1,3 +1,5 @@
+import childProcess from 'node:child_process'
+import { syncBuiltinESMExports } from 'node:module'
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -7,7 +9,7 @@ import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 
 const path = 'force-app/main/default/classes/Example.cls'
-const fixed = 'public class Example { Integer count = 1; }\n'
+const fixed = 'public class Example { Integer counter = 1; Integer count = counter; }\n'
 const digest = createHash('sha256').update(fixed).digest('hex')
 const repo = 'owner/project'
 const oid = 'a'.repeat(40)
@@ -15,6 +17,18 @@ const token = 'private-value'
 const scenario = process.env.PR_TEST
 
 function mockGithub() {
+  const execute = childProcess.execFileSync
+  childProcess.execFileSync = (cmd, args, opts) => {
+    if (!args[1]?.endsWith('commit_subject.py')) return execute(cmd, args, opts)
+    const { manifest, edits, override } = JSON.parse(opts.input)
+    assert.equal(manifest, 'fix: true')
+    assert.equal(edits[0].content, fixed)
+    assert.equal(opts.env.GITHUB_TOKEN, undefined)
+    assert.equal(override, scenario === 'custom' ? 'Use Gitmoji' : '')
+    if (scenario === 'unsafe') throw new Error()
+    return override ? '🐛 Correct the counter reference' : 'fix(apex): correct missing to counter in Example'
+  }
+  syncBuiltinESMExports()
   const pr = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH)).pull_request
   globalThis.fetch = async (url, options) => {
     assert.equal(options.headers.Authorization, 'Bearer ' + token)
@@ -76,10 +90,11 @@ function fixture(cwd, name) {
   git('init', '-q')
   mkdirSync(join(cwd, dirname(path)), { recursive: true })
   writeFileSync(join(cwd, path), 'public class Example {}\n')
-  git('add', path)
+  writeFileSync(join(cwd, 'nimba.yml'), 'fix: true')
+  git('add', path, 'nimba.yml')
   git('commit', '-qm', 'Base')
   const base = git('rev-parse', 'HEAD')
-  writeFileSync(join(cwd, path), 'public class Example { Integer count = missing; }\n')
+  writeFileSync(join(cwd, path), 'public class Example { Integer counter = 1; Integer count = missing; }\n')
   if (name === 'mixed') writeFileSync(join(cwd, 'unrelated'), 'unrelated')
   git('add', '.')
   git('commit', '-qm', 'Feature')
@@ -103,6 +118,7 @@ function fixture(cwd, name) {
     GITHUB_ACTOR: sender.login, GITHUB_TRIGGERING_ACTOR: sender.login, GITHUB_STEP_SUMMARY: join(cwd, '.git/summary'),
     GITHUB_OUTPUT: join(cwd, '.git/output'),
     GITHUB_TOKEN: token, GH_TOKEN: token, 'INPUT_FIX-TOKEN': name === 'no-token' ? '' : token,
+    'INPUT_FIX-COMMIT-INSTRUCTIONS': name === 'custom' ? 'Use Gitmoji' : '',
     'INPUT_INLINE-PR': 'true', INPUT_FLOW: 'ci_validate_source', INPUT_ORG: 'feature', NIMBA_CLI: import.meta.filename,
   }
   const result = spawnSync(process.execPath, ['--import', import.meta.url, join(import.meta.dirname, '../run/index.mjs')],
@@ -120,6 +136,16 @@ if (scenario) {
   if (process.argv[1] === import.meta.filename) mockCli()
   else mockGithub()
 } else {
+  for (const name of ['custom', 'unsafe']) {
+    test('commit instructions · ' + name, t => {
+      const cwd = mkdtempSync(join(tmpdir(), 'nimba-pr-'))
+      t.after(() => rmSync(cwd, { recursive: true, force: true }))
+      const { status, input, log } = fixture(cwd, name)
+      assert.equal(status, name === 'custom' ? 0 : 1, log)
+      if (name === 'custom') assert.deepEqual(input.message, { headline: '🐛 Correct the counter reference', body: 'nimba-fix: 123 (PR #9)' })
+      else assert.equal(input, false)
+    })
+  }
   for (const name of ['success', 'clean', 'mixed', 'reader', 'bot', 'fork', 'dirty', 'parents', 'caller',
     'protected', 'no-token', 'stale', 'denied', 'failed', 'late', 'traversal', 'missing', 'extra', 'tampered', 'unreported']) {
     test('inline PR fix · ' + name, t => {
@@ -135,7 +161,7 @@ if (scenario) {
         assert.deepEqual(input, {
           expectedHeadOid: head, branch: { repositoryNameWithOwner: repo, branchName: 'feature/example' },
           fileChanges: { additions: [{ path, contents: Buffer.from(fixed).toString('base64') }] },
-          message: { headline: 'Fix Apex after source validation', body: 'nimba-fix: 123 (PR #9)' },
+          message: { headline: 'fix(apex): correct missing to counter in Example', body: 'nimba-fix: 123 (PR #9)' },
         })
         if (name === 'success') {
           assert.match(log, /::warning::Fixed automatically/)
@@ -144,7 +170,7 @@ if (scenario) {
           assert.doesNotMatch(summary + log, /ci_validate_source|run_tests/)
           for (const text of [log, summary]) {
             for (const sha of [head, oid]) assert.ok(text.includes('https://github.com/' + repo + '/commit/' + sha))
-            assert.match(text, /Review the Apex changes.*wait for .*fresh validation.*approval from a repository writer/)
+            assert.doesNotMatch(text, /Review the Apex|wait for|approval from a repository writer/)
           }
         } else {
           assert.match(summary, /^### ❌ Fix publication failed/)
