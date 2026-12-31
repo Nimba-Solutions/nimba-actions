@@ -35,7 +35,8 @@ jobs:
     permissions:
       actions: read
       contents: write
-      pull-requests: read
+      pull-requests: write
+      statuses: write
     name: Validate Salesforce source
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -60,7 +61,7 @@ jobs:
         run: node "$NIMBA_CLI" org create feature
       - name: Deploy source and run Apex tests
         id: execute
-        uses: Nimba-Solutions/nimba-actions/run@v0.14.1
+        uses: Nimba-Solutions/nimba-actions/run@v0.15.0
         with:
           flow: ci_validate_source
           inline-pr: ${{ inputs.writer-prs && github.event_name == 'pull_request' && github.event.sender.type == 'User' && !inputs.capture-failure }}
@@ -79,6 +80,22 @@ jobs:
           scratch: ${{ steps.scratch.outcome }}
           execute: ${{ steps.execute.outcome }}
           cleanup: ${{ steps.cleanup.outcome }}
+
+      - name: Report source validation on the pull request
+        if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        uses: Nimba-Solutions/nimba-actions/validation@v0.15.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLICATION_FAILED: ${{ steps.execute.outputs.publication-failed }}
+          FIXED_SHA: ${{ steps.execute.outputs.fixed-sha }}
+          APEX_PASSED: ${{ steps.execute.outputs.apex-passed }}
+          PREPARE: ${{ steps.prepare.outcome }}
+          SCRATCH: ${{ steps.scratch.outcome }}
+          EXECUTE: ${{ steps.execute.outcome }}
+          CLEANUP: ${{ steps.cleanup.outcome }}
+          RESULT: ${{ job.status }}
+          TEST_PACKAGE: ${{ inputs.test-package }}
+          WRITER_PRS: ${{ inputs.writer-prs }}
 
   build:
     name: Build feature package
@@ -119,7 +136,7 @@ jobs:
             {"version-id":"1.subscriber_package_version_id","package-id":"1.package_id","version-number":"1.version_number","dependencies":"1.dependencies"}
 
   install:
-    name: Install and test feature package ${{ needs.build.outputs.version-number }}
+    name: Install and test feature package
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -143,7 +160,7 @@ jobs:
       - name: Create a scratch org
         id: scratch
         run: node "$NIMBA_CLI" org create release
-      - name: Install the package and run Apex tests
+      - name: Install ${{ needs.build.outputs.version-number }} and run Apex tests
         uses: Nimba-Solutions/nimba-actions/run@v0.3.0
         env:
           GITHUB_TOKEN: ${{ github.token }}

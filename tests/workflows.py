@@ -61,7 +61,7 @@ for workflow in ("feature", "beta", "install", "promote"):
         for step in job.get("steps", []):
             assert step["name"], (workflow, key)
             check_action(step)
-assert refs == {"v0.3.0", "v0.11.0", "v0.14.0", "v0.14.1"}, refs
+assert refs == {"v0.3.0", "v0.11.0", "v0.14.0", "v0.15.0"}, refs
 for key in ("source", "build", "install"):
     setup = steps("feature", key)[0]
     assert setup["uses"] == prefix + "prepare@v0.14.0"
@@ -78,9 +78,19 @@ def check_job(workflow, key, operation, flow, org, environment):
     assert setup["with"]["runtime-token"] == "${{ secrets.NIMBA_RUNTIME_TOKEN }}"
     assert (action["with"]["flow"], action["with"]["org"]) == (flow, org)
     if operation == "source":
-        assert action["uses"] == prefix + "run@v0.14.1"
+        assert action["uses"] == prefix + "run@v0.15.0"
         assert "github.token" in action["with"]["fix-token"]
         assert "github.event.sender.type == 'User'" in action["with"]["inline-pr"]
+        status = items.pop()
+        assert status["uses"] == prefix + "validation@v0.15.0"
+        assert status["if"].startswith("always() && github.event_name == 'pull_request'")
+        assert "github.event.pull_request.head.repo.full_name == github.repository" in status["if"]
+        assert job["permissions"]["statuses"] == job["permissions"]["pull-requests"] == "write"
+        for key in ("fixed-sha", "apex-passed", "publication-failed"):
+            assert key in run_action["outputs"]
+            assert status["env"][key.upper().replace("-", "_")] == "${{ steps.execute.outputs." + key + " }}"
+        for step in items[:-1]:
+            assert status["env"][step["id"].upper()] == "${{ steps." + step["id"] + ".outcome }}"
         final = items.pop()
         assert final["if"] == "failure() && inputs.capture-failure"
         assert final["uses"].startswith(prefix + "failure@")

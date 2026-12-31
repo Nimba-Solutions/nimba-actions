@@ -2,6 +2,8 @@
 
 Use these workflows to validate Salesforce source and build, test and promote unlocked packages. Start with `feature.yml` and leave `test-package` off for a source-only check. The workflows use Ubuntu and Node.js 24.
 
+For pull requests, start with [Set up PR validation and required checks](docs/validation.md). It includes the caller for `v0.15.0` and explains what to do after an automatic fix.
+
 ## Before the first run
 
 The caller needs a committed `nimba.yml` and scratch definitions for `feature` and `release`. Setup downloads Nimba from its private GitHub release and verifies its SHA-256 digest. A developer’s local preview tarball is never needed on the runner.
@@ -44,7 +46,7 @@ jobs:
     uses: Nimba-Solutions/nimba-actions/.github/workflows/beta.yml@v0.11.0
 ```
 
-Run each workflow manually on the default branch. Give each caller `contents: read` and `pull-requests: read`, plus `actions: read` for install and promotion.
+Run each workflow manually on the default branch. For `feature.yml` use the [feature caller permissions](docs/validation.md). Give the other callers `contents: read` and `pull-requests: read`, plus `actions: read` for install and promotion.
 
 1. Call `feature.yml`. Source validation deploys to a fresh scratch org and runs Apex tests. With `test-package: true`, a parallel job builds a separate feature package. The install job uses the exact version and dependencies from the build.
 2. Call `beta.yml` from `.github/workflows/nimba-beta.yml`. It creates a Salesforce beta, installs it in a scratch org and records the tested version in a GitHub artifact. The job summary shows the run ID and the `04t` version ID. Each build increments the minor version from the highest version in the Dev Hub.
@@ -69,7 +71,11 @@ For automatic feature checks, trigger the caller on `pull_request` against the d
 
 Only enable `NIMBA_REVIEWED_PRS=enabled` after configuring required reviewers for `Feature Validation`. A project can execute its own code with the credentials of the job. Review all changes to workflows, project tasks and configuration. Forks are excluded. For same-repository pull requests, rerun the check after a different repository reviewer approves the current head commit.
 
-## Diagnose failed source checks
+## Legacy recovery workflows
+
+The following examples use separate workflows on older releases. For new projects, use [inline fixes](docs/validation.md) and leave `capture-failure` off.
+
+### Diagnose failed source checks
 
 Recovery is optional. The recovery job runs Qwen3 4B on the GitHub runner by default. You need no model API key. Set `NIMBA_VERSION` and `NIMBA_SHA256` to Nimba CLI `0.1.0-beta.6` or later and its matching digest.
 
@@ -226,7 +232,7 @@ The `run` action accepts either a flow or a task. Pass overrides as a JSON objec
 
 ### Automatic fixes during a run
 
-With Nimba CLI `0.1.0-beta.12` and `feature.yml@v0.14.1`, add `fix: true` to the default branch’s `nimba.yml`. The feature caller needs `contents: write`, `actions: read`, `pull-requests: read` and `writer-prs: true`. Leave `capture-failure` off. Allow `synchronize` events from `github-actions[bot]` so the next run can validate the new commit.
+Use the [feature caller and required checks](docs/validation.md) with Nimba CLI `0.1.0-beta.12` and `feature.yml@v0.15.0`. Set `fix: true` in `nimba.yml`.
 
 The source job can fix a missing identifier when a writer opens a same-repository PR that changes only existing Apex implementation classes in `force-app/main/default/classes`. The runner downloads a local model on the first diagnosis request. Nimba retries deployment in the same scratch org and continues the flow. After validation passes, the action checks the PR revision and file contents again, commits the fix and links to it in the summary. A failed write fails the job.
 

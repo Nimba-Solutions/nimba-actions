@@ -29,7 +29,7 @@ function detail(row) {
   const value = row.summary
   if (value === 'No changes' || typeof value === 'string' && /^\d+ components? · \d+ bundles$/.test(value)) return value
   if (typeof value === 'string' && value.length <= 90 && /^(?:No (?:dependencies|bundles|dataset|snapshot)|Admin updated|\d+ (?:members?|components?|dependencies|dependency|skipped)|\d+ (?:created|updated|deleted)(?: · \d+ (?:created|updated|deleted)){0,2})$/.test(value)) return value
-  const tests = /^(\d+) tests passed\.$/.exec(row.message)
+  const tests = /^(\d+) tests? passed\.$/.exec(row.message)
   if (tests) return tests[1] + (tests[1] === '1' ? ' test passed' : ' tests passed')
   if (row.message === 'Coverage was not checked, because the org has the managed package.') return 'Coverage skipped'
   return ''
@@ -68,13 +68,18 @@ const titles = new Map([
   ['ci_promote_unlocked', 'Package promotion'],
 ])
 
+function apexCount({ status, name, result }) {
+  return status === 'done' && name === 'run_tests' ? /^(\d+) tests? passed$/.exec(result)?.[1] : undefined
+}
+
 function highlights(rows) {
   const results = []
-  for (const { status, name, result } of rows) {
+  for (const row of rows) {
+    const { status, name, result } = row
     if (status !== 'done') continue
-    const tests = /^(\d+) tests? passed$/.exec(result)
-    if (name === 'run_tests' && tests) {
-      results.unshift(`🧪 **${tests[1]}** Apex ${tests[1] === '1' ? 'test' : 'tests'} passed`)
+    const tests = apexCount(row)
+    if (tests) {
+      results.unshift(`🧪 **${tests}** Apex ${tests === '1' ? 'test' : 'tests'} passed`)
     }
     const [components, ...changes] = result.split(' · ')
     if (name === 'deploy' && /^\d+ components?$/.test(components)) {
@@ -122,6 +127,21 @@ export class Report {
   title = 'Nimba'
   errors = new Set()
   pending = new Map()
+  fix
+  publicationFailed = false
+
+  get apexPassed() {
+    return [...this.rows.values()].map(apexCount).findLast(Boolean) ?? ''
+  }
+
+  fixed({ repo, head, number }, url) {
+    this.close()
+    const original = 'https://github.com/' + repo + '/commit/' + head
+    const sha = /\/commit\/([0-9a-f]{40})$/.exec(url)[1]
+    this.fix = { number, original, head, url, sha }
+    console.log('::warning::Fixed automatically. Validation failed on ' + original +
+      ' and passed after the fix. Review the Apex changes at ' + url + ' and wait for fresh validation. GitHub may require approval from a repository writer.')
+  }
 
   start(name) {
     this.title = label(name, 'Nimba')
@@ -212,16 +232,25 @@ export class Report {
       const n = end?.counts?.[key]
       return Number.isSafeInteger(n) && n > 0 ? [n + ' ' + key] : []
     }).join(' · ')
-    const title = (success ? '✓ Completed ' : '× Failed ') + this.title
+    const title = this.fix ? '! Fixed automatically' : this.publicationFailed ? '× Fix publication failed'
+      : (success ? '✓ Completed ' : '× Failed ') + this.title
     const time = duration(end?.durationMs)
     console.log(muted(rule))
-    line(paint(success ? 'done' : 'failed', title), counts, time)
+    line(paint(this.fix ? 'ignored' : success ? 'done' : 'failed', title), counts, time)
     const rows = [...this.rows.values()]
     const subject = titles.get(this.title) ?? '`' + this.title + '`'
     const verb = !success ? 'failed' : subject.endsWith('validation') ? 'passed' : 'completed'
     const badge = !success ? '❌' : this.errors.size ? '⚠️' : '✅'
-    const heading = badge + ' ' + subject + ' ' + verb
+    const heading = this.fix ? '⚠️ Fixed automatically · PR #' + this.fix.number
+      : this.publicationFailed ? '❌ Fix publication failed' : badge + ' ' + subject + ' ' + verb
     const markdown = ['### ' + heading + (time ? ' in ' + time : ''), '']
+    if (this.fix) {
+      const { original, head, url, sha } = this.fix
+      markdown.push(`[Original commit \`${head.slice(0, 7)}\`](${original}) failed validation. The retry passed with [fix \`${sha.slice(0, 7)}\`](${url}).`, '',
+        'Review the Apex changes and wait for a fresh validation run on the new commit. GitHub may require approval from a repository writer.', '')
+    } else if (this.publicationFailed) {
+      markdown.push('Validation passed in the runner’s working tree. Check the PR branch before rerunning the workflow.', '')
+    }
     if (!success && !this.errors.size) this.errors.add(diagnosis(end?.error) || 'Nimba could not complete the run. Check the failed step in the job log.')
     if (this.errors.size) {
       markdown.push(success ? '> **Ignored failures**' : '> **Failure details**')
