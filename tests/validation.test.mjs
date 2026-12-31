@@ -25,7 +25,7 @@ function fixture() {
   async function api(path, method, data) {
     if (path === 'pulls/8') return live
     if (path === 'commits/' + merge) return { parents }
-    if (path === 'commits/' + fix + '/status?per_page=100') return { statuses }
+    if (path === 'commits/' + fix + '/status?per_page=100') return { statuses: statuses.filter(s => s.path === 'statuses/' + fix) }
     if (path.startsWith('statuses/') && method === 'POST') return statuses.push({ path, ...data })
     if (path === 'issues/8/comments?per_page=100&page=1') return comments
     if (path === 'issues/8/comments' && method === 'POST') {
@@ -42,10 +42,15 @@ test('the retry leaves the fix pending until a fresh run verifies it and updates
   f.env.FIXED_SHA = fix
   f.live.head = revision(fix)
   await f.run()
-  assert.equal(f.statuses.length, 1)
-  assert.equal(f.statuses[0].path, 'statuses/' + fix)
-  assert.equal(f.statuses[0].state, 'pending')
-  assert.equal(f.statuses[0].context, context)
+  assert.equal(f.statuses.length, 2)
+  assert.deepEqual(f.statuses[0], {
+    path: 'statuses/' + head, state: 'failure', context,
+    description: 'Source validation failed. Fixed in bbbbbbb.',
+    target_url: 'https://github.com/' + repo + '/commit/' + fix
+  })
+  assert.equal(f.statuses[1].path, 'statuses/' + fix)
+  assert.equal(f.statuses[1].state, 'pending')
+  assert.equal(f.statuses[1].context, context)
   assert.match(f.comments[1].body, /Approve workflows/)
   assert.ok(f.comments[1].body.includes(head) && f.comments[1].body.includes(fix))
   f.env.FIXED_SHA = ''
@@ -55,9 +60,10 @@ test('the retry leaves the fix pending until a fresh run verifies it and updates
   f.event.action = 'synchronize'
   f.env.GITHUB_RUN_ID = '124'
   await f.run()
-  assert.equal(f.statuses[1].state, 'success')
-  assert.equal(f.statuses[1].path, 'statuses/' + fix)
-  assert.match(f.statuses[1].target_url, /runs\/124\/attempts\/2$/)
+  assert.equal(f.statuses.length, 3)
+  assert.equal(f.statuses[2].state, 'success')
+  assert.equal(f.statuses[2].path, 'statuses/' + fix)
+  assert.match(f.statuses[2].target_url, /runs\/124\/attempts\/2$/)
   assert.equal(f.comments.length, 2)
   assert.match(f.comments[1].body, /passed fresh validation/)
   assert.match(f.comments[1].body, /147 Apex tests passed/)
@@ -90,7 +96,7 @@ for (const [env, match] of [
   assert.match(f.comments[1].body, match)
 })
 
-test('ignore closed, fork, stale head or base, and delayed fix notifications', async t => {
+test('ignore closed, fork, stale head or base', async t => {
   const log = t.mock.method(console, 'log', () => {})
   for (const change of [
     f => { f.live.state = 'closed' },
@@ -98,7 +104,6 @@ test('ignore closed, fork, stale head or base, and delayed fix notifications', a
     f => { f.live.head.sha = fix },
     f => { f.live.base.sha = fix },
     f => { f.env.FIXED_SHA = fix },
-    f => { f.env.FIXED_SHA = fix; f.live.head.sha = fix; f.statuses.push({ context, state: 'success' }) }
   ]) {
     const f = fixture()
     change(f)
@@ -109,6 +114,18 @@ test('ignore closed, fork, stale head or base, and delayed fix notifications', a
   }
   assert.equal(log.mock.callCount(), 4)
   for (const call of log.mock.calls) assert.match(call.arguments[0], /^::notice::/)
+})
+
+test('late report records the original failure without overwriting a verified fix', async () => {
+  const f = fixture()
+  f.env.FIXED_SHA = fix
+  f.live.head.sha = fix
+  f.statuses.push({ path: 'statuses/' + fix, context, state: 'success' })
+  await f.run()
+  assert.equal(f.statuses.length, 2)
+  assert.equal(f.statuses[1].path, 'statuses/' + head)
+  assert.equal(f.statuses[1].state, 'failure')
+  assert.equal(f.comments.length, 1)
 })
 
 test('refuse to certify the wrong merge parents or continue after a status write error', async () => {

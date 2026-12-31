@@ -2,6 +2,8 @@
 
 **Look for Nimba / Validated revision on the latest commit.** If the run summary says **Fixed automatically**, the retry passed and Nimba committed the fix. The new commit still needs a clean run. Nimba updates one comment on the PR with the result, commit and run links.
 
+On the Commits tab, the original commit shows a failed status with a link to the correction. The corrected commit stays pending until a fresh run reports its result. Both Actions runs and both Feature Validation deployments can show success because the first run completed its retry.
+
 | What you see | What to do |
 | --- | --- |
 | ⚠️ Automatic fix committed | Review the linked Apex diff. If GitHub shows **Approve workflows**, a writer must approve the run. This allows CI to start. Code review is separate. |
@@ -35,7 +37,7 @@ jobs:
   feature:
     name: Feature validation
     if: github.event.pull_request.head.repo.full_name == github.repository
-    uses: Nimba-Solutions/nimba-actions/.github/workflows/feature.yml@v0.15.0
+    uses: Nimba-Solutions/nimba-actions/.github/workflows/feature.yml@v0.15.1
     with:
       writer-prs: true
 ```

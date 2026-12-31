@@ -2,7 +2,7 @@
 
 Use these workflows to validate Salesforce source and build, test and promote unlocked packages. Start with `feature.yml` and leave `test-package` off for a source-only check. The workflows use Ubuntu and Node.js 24.
 
-For pull requests, start with [Set up PR validation and required checks](docs/validation.md). It includes the caller for `v0.15.0` and explains what to do after an automatic fix.
+For pull requests, start with [Set up PR validation and required checks](docs/validation.md). It includes the caller for `v0.15.1` and explains what to do after an automatic fix.
 
 ## Before the first run
 
@@ -232,7 +232,7 @@ The `run` action accepts either a flow or a task. Pass overrides as a JSON objec
 
 ### Automatic fixes during a run
 
-Use the [feature caller and required checks](docs/validation.md) with Nimba CLI `0.1.0-beta.12` and `feature.yml@v0.15.0`. Set `fix: true` in `nimba.yml`.
+Use the [feature caller and required checks](docs/validation.md) with Nimba CLI `0.1.0-beta.12` and `feature.yml@v0.15.1`. Set `fix: true` in `nimba.yml`.
 
 The source job can fix a missing identifier when a writer opens a same-repository PR that changes only existing Apex implementation classes in `force-app/main/default/classes`. The runner downloads a local model on the first diagnosis request. Nimba retries deployment in the same scratch org and continues the flow. After validation passes, the action checks the PR revision and file contents again, commits the fix and links to it in the summary. A failed write fails the job.
 
