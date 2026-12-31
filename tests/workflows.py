@@ -66,7 +66,8 @@ for workflow in ("feature", "beta", "install", "promote"):
     target = yaml.safe_load((root / ".github/workflows" / f"{workflow}.yml").read_text(encoding="utf8"))
     assert caller["name"] == target["name"]
     invocation = caller["jobs"][workflow]
-    assert invocation["uses"] == prefix + f".github/workflows/{workflow}.yml@v0.17.0"
+    version = "v0.17.1" if workflow == "feature" else "v0.17.0"
+    assert invocation["uses"] == prefix + f".github/workflows/{workflow}.yml@{version}"
     inputs = target[True]["workflow_call"].get("inputs", {})
     supplied = invocation.get("with", {})
     assert set(supplied) <= set(inputs)
@@ -76,7 +77,7 @@ for workflow in ("feature", "beta", "install", "promote"):
             assert caller["permissions"].get(permission) in (level, "write"), (workflow, key, permission)
     for step in caller["jobs"].get("publish", {}).get("steps", []):
         check_action(step)
-assert refs == {"v0.17.0"}, refs
+assert refs == {"v0.17.0", "v0.17.1"}, refs
 for key in ("source", "build", "install"):
     setup = steps("feature", key)[0]
     assert setup["uses"] == prefix + "prepare@v0.17.0"
@@ -106,13 +107,13 @@ def check_job(workflow, key, operation, flow, org, environment):
         assert "github.token" in action["with"]["fix-token"]
         assert "github.event.sender.type == 'User'" in action["with"]["inline-pr"]
         status = items.pop()
-        assert status["uses"] == prefix + "validation@v0.17.0"
+        assert status["uses"] == prefix + "validation@v0.17.1"
         assert status["if"].startswith("always() && github.event_name == 'pull_request'")
         assert "github.event.pull_request.head.repo.full_name == github.repository" in status["if"]
         assert job["permissions"]["statuses"] == job["permissions"]["pull-requests"] == "write"
         assert "steps.execute.outputs.fixed-sha != ''" in status["if"]
         assert status["env"]["FIXED_SHA"] == job["outputs"]["fixed-sha"]
-        for key in ("fixed-sha", "publication-failed"):
+        for key in ("fixed-sha", "publication-failed", "apex-passed"):
             assert key in run_action["outputs"]
             assert job["outputs"][key] == "${{ steps.execute.outputs." + key + " }}"
         report = jobs("feature")["report"]
@@ -125,6 +126,7 @@ def check_job(workflow, key, operation, flow, org, environment):
         env = publish["env"]
         for key, dep in (("RESULT", "source"), ("BUILD", "build"), ("INSTALL", "install")):
             assert env[key] == "${{ needs." + dep + ".result }}"
+        assert env["APEX_PASSED"] == "${{ needs.source.outputs.apex-passed }}"
         assert env["TEST_PACKAGE"] == "${{ inputs.test-package }}"
         for step in items[:-1]:
             key = step["id"]

@@ -38,6 +38,7 @@ jobs:
       pull-requests: write
       statuses: write
     outputs:
+      apex-passed: ${{ steps.execute.outputs.apex-passed }}
       fixed-sha: ${{ steps.execute.outputs.fixed-sha }}
       publication-failed: ${{ steps.execute.outputs.publication-failed }}
       prepare: ${{ steps.prepare.outcome }}
@@ -90,7 +91,7 @@ jobs:
 
       - name: Report the automatic fix on the pull request
         if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && steps.execute.outputs.fixed-sha != ''
-        uses: Nimba-Solutions/nimba-actions/validation@v0.17.0
+        uses: Nimba-Solutions/nimba-actions/validation@v0.17.1
         env:
           GH_TOKEN: ${{ github.token }}
           FIXED_SHA: ${{ steps.execute.outputs.fixed-sha }}
@@ -187,9 +188,10 @@ jobs:
       statuses: write
     steps:
       - name: Update the PR comment and commit status
-        uses: Nimba-Solutions/nimba-actions/validation@v0.17.0
+        uses: Nimba-Solutions/nimba-actions/validation@v0.17.1
         env:
           GH_TOKEN: ${{ github.token }}
+          APEX_PASSED: ${{ needs.source.outputs.apex-passed }}
           RESULT: ${{ needs.source.result }}
           PUBLICATION_FAILED: ${{ needs.source.outputs.publication-failed }}
           PREPARE: ${{ needs.source.outputs.prepare }}

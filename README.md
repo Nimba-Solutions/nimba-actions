@@ -1,6 +1,6 @@
 # Nimba Actions
 
-Validate Salesforce changes on pull requests, publish tested unlocked betas and promote a specific version after approval. The [four example workflows](examples/) use Nimba Actions `v0.17.0`. Start with feature validation if you only need PR checks.
+Validate Salesforce changes on pull requests, publish tested unlocked betas and promote a specific version after approval. The [four example workflows](examples/) use Nimba Actions `v0.17.1` for feature validation and `v0.17.0` for releases. Start with feature validation if you only need PR checks.
 
 ## Before the first run
 
