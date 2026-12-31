@@ -15,7 +15,7 @@ function fixture() {
     GITHUB_EVENT_NAME: 'pull_request', GITHUB_REPOSITORY: repo, GITHUB_SERVER_URL: 'https://github.com',
     GITHUB_RUN_ID: '123', GITHUB_RUN_ATTEMPT: '2', GITHUB_SHA: merge,
     PREPARE: 'success', SCRATCH: 'success', EXECUTE: 'success', CLEANUP: 'success',
-    RESULT: 'success', WRITER_PRS: 'true', APEX_PASSED: '147'
+    RESULT: 'success', WRITER_PRS: 'true', TEST_PACKAGE: 'false', BUILD: 'skipped', INSTALL: 'skipped'
   }
   const event = { pull_request: { number: 8, head: revision(head), base: { sha: base, ref: 'main' }, state: 'open' } }
   const live = structuredClone(event.pull_request)
@@ -65,19 +65,38 @@ test('the retry leaves the fix pending until a fresh run verifies it and updates
   assert.equal(f.statuses[2].path, 'statuses/' + fix)
   assert.match(f.statuses[2].target_url, /runs\/124\/attempts\/2$/)
   assert.equal(f.comments.length, 2)
-  assert.match(f.comments[1].body, /passed fresh validation/)
-  assert.match(f.comments[1].body, /147 Apex tests passed/)
-  assert.doesNotMatch(f.comments[1].body, /Approve workflows/)
+  assert.match(f.comments[1].body, /✅ Nimba automatically fixed a validation failure/)
+  assert.match(f.comments[1].body, /The corrected commit passed a fresh validation run\./)
+  assert.match(f.comments[1].body, /View automatic fix.*View validation run/)
+  assert.doesNotMatch(f.comments[1].body, /Approve workflows|Apex tests|scratch org/)
 })
 
-test('a clean run reports source only and ignores untrusted text', async () => {
+test('a clean package run includes all enabled jobs', async () => {
   const f = fixture()
-  f.env.TEST_PACKAGE = 'true'
-  f.env.APEX_PASSED = '@everyone'
+  Object.assign(f.env, { TEST_PACKAGE: 'true', BUILD: 'success', INSTALL: 'success' })
   await f.run()
   assert.equal(f.statuses[0].state, 'success')
-  assert.match(f.comments[1].body, /Package build/)
-  assert.doesNotMatch(f.comments[1].body, /automatic fix|@everyone/i)
+  assert.match(f.comments[1].body, /✅ Nimba validation passed/)
+  assert.doesNotMatch(f.comments[1].body, /automatic fix|Apex tests/i)
+})
+
+for (const [build, install, match] of [
+  ['failure', 'skipped', /Package build failed/],
+  ['cancelled', 'skipped', /Package build cancelled/],
+  ['skipped', 'skipped', /Package build incomplete/],
+  ['success', 'failure', /installation and tests failed/],
+  ['success', 'skipped', /installation and tests incomplete/],
+  ['success', 'cancelled', /installation and tests cancelled/],
+  ['success', undefined, /installation and tests incomplete/]
+]) test('a corrected commit cannot pass with package results ' + build + '/' + install, async () => {
+  const f = fixture()
+  f.event.sender = { login: 'github-actions[bot]' }
+  f.event.action = 'synchronize'
+  Object.assign(f.env, { TEST_PACKAGE: 'true', BUILD: build, INSTALL: install })
+  await f.run()
+  assert.ok(['error', 'failure'].includes(f.statuses[0].state))
+  assert.match(f.comments[1].body, match)
+  assert.doesNotMatch(f.comments[1].body, /✅|passed a fresh validation/)
 })
 
 for (const [env, match] of [

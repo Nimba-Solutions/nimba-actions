@@ -4,12 +4,15 @@
 
 On the Commits tab, the original commit shows a failed status with a link to the correction. The corrected commit stays pending until a fresh run reports its result. Both Actions runs and both Feature Validation deployments can show success because the first run completed its retry.
 
+Nimba posts the fix notice as soon as the source job publishes a correction and finishes cleanup. On the new commit, **Report validation result** waits for source validation and every enabled package job. It updates the same comment and the commit status. A failed, cancelled or skipped required job prevents success. Other workflows and human reviews report separately.
+
 | What you see | What to do |
 | --- | --- |
 | ⚠️ Automatic fix committed | Review the linked Apex diff. If GitHub shows **Approve workflows**, a writer must approve the run. This allows CI to start. Code review is separate. |
-| ✅ Automatic fix passed fresh validation | Nimba tested the corrected commit in a new scratch org with fixes disabled. Review the change and check the remaining requirements before merging. |
-| ✅ Source validation passed | Check any package results and required reviews. |
+| ✅ Nimba automatically fixed a validation failure | The corrected commit passed a fresh validation run. Review the fix before merging. |
+| ✅ Nimba validation passed | Check any remaining reviews and other workflows. |
 | ❌ Validation or publication failed | Open the run summary. The author should correct source or test failures. If the fix could not be published, check the branch before retrying. |
+| Package build, installation or tests failed or did not finish | Open the package job in the linked run, resolve the issue and rerun validation. |
 | ❌ Setup or cleanup failed | A maintainer should check access, the Dev Hub and any leftover scratch orgs, then rerun. |
 | Expected, pending or cancelled | Check the latest commit for a queued run or approval prompt. If no run started, check the caller and its event filters. Rerun cancelled validation on the current commit. |
 
@@ -37,7 +40,7 @@ jobs:
   feature:
     name: Feature validation
     if: github.event.pull_request.head.repo.full_name == github.repository
-    uses: Nimba-Solutions/nimba-actions/.github/workflows/feature.yml@v0.15.1
+    uses: Nimba-Solutions/nimba-actions/.github/workflows/feature.yml@v0.16.0
     with:
       writer-prs: true
 ```
@@ -50,10 +53,10 @@ A repository administrator sets this up once. The workflow has no repository adm
 
 1. Run a same-repository PR through clean validation so GitHub can find the checks.
 2. Under **Settings → Rules → Rulesets**, create or edit an active branch ruleset for the default branch. Require a pull request, an independent approval and dismissal of stale approvals after new commits.
-3. Enable **Require status checks to pass** and **Require branches to be up to date**. Require **Nimba / Validated revision** and **Feature validation / Validate Salesforce source** from GitHub Actions. If you renamed the caller job, select its corresponding source check.
-4. If you always set `test-package: true`, also require **Build feature package** and **Install and test feature package** under that caller. Source validation covers only the source job.
+3. Enable **Require status checks to pass** and **Require branches to be up to date**. Require **Nimba / Validated revision**, **Feature validation / Report validation result** and **Feature validation / Validate Salesforce source** from GitHub Actions. If you renamed the caller job, select both the report and source checks under the new caller name.
+4. If you always set `test-package: true`, also require **Build feature package** and **Install and test feature package** under that caller. The combined status also includes both package jobs when enabled.
 5. Protect workflow files and `nimba.yml` through required code owner review. Limit bypass access. Selecting GitHub Actions as the source still allows other workflows with write permission to post statuses.
 
-Verify enforcement on a draft PR. A fix should leave the new commit pending until fresh validation passes. A skipped job cannot publish a successful Nimba status. If the base changes during a run, update the PR branch and validate again. A failed status write fails the job. If only the comment fails, use the commit status and run summary.
+Verify enforcement on a draft PR. A fix should leave the new commit pending until fresh validation finishes. A skipped job cannot publish a successful Nimba status. If the base changes during a run, update the PR branch and validate again. A failed status write fails the job. If only the comment fails, use the commit status and run summary.
 
 [GitHub required checks](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks) · [Workflow approval for token events](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow)

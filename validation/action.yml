@@ -1,4 +1,4 @@
-name: Report Nimba source validation
+name: Report Nimba feature validation
 description: Record the result for the current PR commit and update the review instructions.
 inputs: {}
 runs:
