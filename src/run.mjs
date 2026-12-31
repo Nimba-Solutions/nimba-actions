@@ -1,8 +1,8 @@
 import { Report } from './report.mjs'
 import { Capture, sourceFlow } from './evidence.mjs'
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { appendFile } from 'node:fs/promises'
+import { appendFile, readFile } from 'node:fs/promises'
 import { isAbsolute } from 'node:path'
 import { createInterface } from 'node:readline'
 
@@ -26,12 +26,38 @@ function entries(text) {
   throw new InputError('Options and outputs must be JSON objects.')
 }
 
-function inputs(env) {
+async function trustedCheckout(env) {
+  if (!env.GITHUB_ACTIONS && !env.GITHUB_EVENT_NAME && !env.GITHUB_RUN_ID && !env.CI) return true
+  if (env.GITHUB_ACTIONS !== 'true' || env.GITHUB_EVENT_NAME !== 'workflow_dispatch') return false
+  try {
+    const { repository } = JSON.parse(await readFile(env.GITHUB_EVENT_PATH, 'utf8'))
+    if (!repository?.default_branch || !env.GITHUB_REPOSITORY || repository.full_name !== env.GITHUB_REPOSITORY ||
+        env.GITHUB_REF !== 'refs/heads/' + repository.default_branch || !/^[a-f0-9]{40}$/.test(env.GITHUB_SHA)) return false
+    const git = (...args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+    return git('rev-parse', 'HEAD') === env.GITHUB_SHA && !git('status', '--porcelain', '--untracked-files=all')
+  } catch {
+    return false
+  }
+}
+
+async function inputs(env) {
   const { NIMBA_CLI: cli, NIMBA_FLOW: flow, NIMBA_TASK: task, NIMBA_ORG: org, NIMBA_DELETE_ORG: remove = 'false' } = env
   if (!cli || !isAbsolute(cli)) throw new InputError('Run Nimba setup first.')
   if (!!flow === !!task || !/^[\w][\w.:-]*$/.test(flow || task)) throw new InputError('Specify one flow or task name.')
   if (!['true', 'false'].includes(remove) || (task && remove === 'true')) throw new InputError('Only flows support delete-org.')
   const args = [cli, flow ? 'flow' : 'task', 'run', flow || task, '--json', '--no-prompt']
+  const outputs = entries(env.NIMBA_OUTPUTS)
+  const heal = env.NIMBA_HEAL === 'true'
+  if (!['true', 'false'].includes(env.NIMBA_HEAL ?? 'false')) throw new InputError('Set heal to true or false.')
+  if (heal) {
+    if (/(?:^|[_.:-])(?:package|packaged|unlocked)(?:$|[_.:-])/i.test(flow || task) ||
+        env.NIMBA_CAPTURE_FAILURE === 'true' || env.NIMBA_PACKAGE_HUB_ID || outputs.length) {
+      throw new InputError('Recovery cannot run with package operations or failure capture.')
+    }
+    if (!await trustedCheckout(env)) throw new InputError('Recovery requires a clean checkout of the manually dispatched default branch or a local run.')
+    args.push('--heal')
+  }
+  if (org?.startsWith('-')) throw new InputError('An org name cannot begin with a dash.')
   if (org) args.push('--org', org)
   const hub = env.NIMBA_PACKAGE_HUB_ID
   if (hub) {
@@ -46,24 +72,30 @@ function inputs(env) {
     if (!(flow ? /^[\w:/-]+\.[\w-]+$/ : /^[\w-]+$/).test(key)) throw new InputError('Invalid option name.')
     args.push('-o', key + '=' + (typeof value === 'string' ? value : JSON.stringify(value)))
   }
-  const outputs = entries(env.NIMBA_OUTPUTS)
   for (const [alias, field] of outputs) {
     if (!flow || !Object.hasOwn(validators, alias) || typeof field !== 'string' || !/^\d+(?:\/\d+)*\.\w+$/.test(field)) {
       throw new InputError('Select a supported output and a flow step field.')
     }
     args.push('--output', alias + '=' + field)
   }
-  return { args, outputs }
+  return { args, outputs, heal }
 }
 
 const summary = []
 const report = new Report()
 let end
-async function run(args) {
+async function run(args, heal) {
   report.start(args[3])
   let capture = process.env.NIMBA_CAPTURE_FAILURE === 'true' && args[1] === 'flow' && args[3] === sourceFlow
     ? new Capture() : undefined
   const env = { ...process.env }
+  delete env.NIMBA_HEAL
+  if (!heal) {
+    for (const key of Object.keys(env)) {
+      if (/^(NIMBA_AI_.*|OPENAI_API_KEY|ANTHROPIC_API_KEY)$/i.test(key)) delete env[key]
+    }
+    env.NIMBA_AI_MODE = 'off'
+  }
   for (const key of ['GITHUB_OUTPUT', 'GITHUB_ENV', 'GITHUB_PATH', 'GITHUB_STEP_SUMMARY', 'NIMBA_OPTIONS', 'NIMBA_OUTPUTS']) delete env[key]
   const child = spawn(process.execPath, args, { env, stdio: ['ignore', 'pipe', 'ignore'] })
   const lines = createInterface({ input: child.stdout, crlfDelay: Infinity })
@@ -75,6 +107,7 @@ async function run(args) {
     try {
       row = JSON.parse(line)
       if (end || typeof row?.event !== 'string') invalid = true
+      if (row.event === 'recovery' && !heal) invalid = true
       if (!end) report.event(row)
       if (row.event === 'run.end') end = row
     } catch {
@@ -109,8 +142,8 @@ async function publish(requested, values) {
 }
 
 try {
-  const { args, outputs } = inputs(process.env)
-  await publish(outputs, await run(args))
+  const { args, outputs, heal } = await inputs(process.env)
+  await publish(outputs, await run(args, heal))
 } catch (error) {
   report.close()
   console.error('::error::' + (error instanceof InputError ? error.message : 'Nimba failed or returned invalid outputs.'))

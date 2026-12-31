@@ -51,6 +51,15 @@ function diagnosis(text) {
   return [...notes].join(' · ')
 }
 
+const phases = new Map([
+  ['diagnosing', 'Diagnosing failure'],
+  ['diagnosed', 'Diagnosis complete'],
+  ['verifying', 'Verifying correction'],
+  ['applied', 'Applied correction to the working tree'],
+  ['retrying', 'Retrying task'],
+  ['stopped', 'Recovery stopped'],
+])
+
 const titles = new Map([
   ['ci_validate_source', 'Source validation'],
   ['ci_test_package', 'Package validation'],
@@ -108,6 +117,7 @@ function taskDetails(rows, counts, open) {
 
 export class Report {
   rows = new Map()
+  recovery = new Set()
   group = ''
   title = 'Nimba'
   errors = new Set()
@@ -133,6 +143,15 @@ export class Report {
     }
     const path = pathOf(row)
     const current = this.rows.get(path)
+    if (row.event === 'recovery') {
+      const phase = phases.get(row.phase)
+      if (!phase || !Number.isSafeInteger(row.attempt) || row.attempt < 1) return
+      clearTimeout(this.pending.get(path))
+      const title = 'Recovery' + (path ? ' · Step ' + path : '') + ' · Attempt ' + row.attempt
+      line('  ' + paint(row.phase === 'stopped' ? 'ignored' : 'active', title), phase)
+      if (['diagnosed', 'applied', 'stopped'].includes(row.phase)) this.recovery.add(title + ' · ' + phase)
+      return
+    }
     if (row.event === 'message') {
       if (!current || current.status) return
       const result = detail(row)
@@ -211,6 +230,7 @@ export class Report {
     }
     const results = highlights(rows)
     if (results) markdown.push(results, '')
+    if (this.recovery.size) markdown.push(...[...this.recovery].map(note => '- ' + note), '')
     if (extra.length) markdown.push(...extra, '')
     return [...markdown, ...taskDetails(rows, counts, !success || this.errors.size > 0)].join('\n')
   }

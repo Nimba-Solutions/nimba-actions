@@ -202,6 +202,11 @@ class Guards(unittest.TestCase):
         heal = (root / ".github/workflows/heal.yml").read_text()
         jobs = yaml.safe_load(heal)["jobs"]
         self.assertEqual(list(jobs), ["propose", "commit"])
+        upload = next(step for step in jobs["propose"]["steps"] if step.get("id") == "upload")
+        self.assertEqual(upload["if"], "steps.repair.outputs.patch != ''")
+        self.assertEqual(upload["with"]["if-no-files-found"], "error")
+        self.assertEqual(jobs["propose"]["outputs"]["uploaded"], "${{ steps.upload.outcome == 'success' }}")
+        self.assertEqual(jobs["commit"]["if"], "needs.propose.outputs.uploaded == 'true'")
         for banned in ("DEV_HUB", "checkout@", "statuses:", "workflow_dispatch", "environment:"):
             self.assertNotIn(banned, heal)
         permissions = {"actions": "read", "contents": "read", "pull-requests": "read"}
@@ -268,6 +273,10 @@ class Guards(unittest.TestCase):
                                         self.dir / "nimba.yml", "--patch", self.dir / "output.patch",
                                         "--source", self.dir / "source"])
             self.assertNotIn("GH_TOKEN", run.call_args.kwargs["env"])
+            with patch.object(recovery, "check_run", return_value=identity):
+                recovery.publish()
+            self.assertIn("No patch was proposed.", (self.dir / "rendered").read_text())
+            self.assertFalse((self.dir / "out").exists())
             (self.dir / "output.patch").write_text("proposal")
             with patch.object(recovery, "check_run", return_value={"revision": {}}), self.assertRaises(ValueError):
                 recovery.publish()

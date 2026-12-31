@@ -30,6 +30,8 @@ jobs:
       github.event.workflow_run.head_repository.id == github.event.repository.id &&
       github.event.workflow_run.path == '.github/workflows/nimba-feature.yml'
     name: Diagnose the Apex failure
+    outputs:
+      uploaded: ${{ steps.upload.outcome == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -58,6 +60,8 @@ jobs:
           endpoint: ${{ inputs.endpoint }}
           mode: repair
       - name: Pass only the proposed patch to the commit job
+        id: upload
+        if: steps.repair.outputs.patch != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: recovery-patch
@@ -68,6 +72,7 @@ jobs:
   commit:
     name: Recheck and commit the correction
     needs: propose
+    if: needs.propose.outputs.uploaded == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

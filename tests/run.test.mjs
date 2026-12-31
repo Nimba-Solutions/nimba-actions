@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { stripVTControlCharacters } from 'node:util'
 
 const hub = '00D000000000001AAA'
 const version = '04t000000000001AAA'
@@ -19,10 +20,21 @@ const values = {
 function mockCli() {
   const args = process.argv.slice(2)
   writeFileSync('args', JSON.stringify(args))
+  if (process.env.CHECK_MODEL) {
+    const enabled = process.env.NIMBA_AI_KEY === 'private-value' && process.env.NIMBA_AI_MODE !== 'off'
+    const disabled = !process.env.NIMBA_AI_KEY && !process.env.OPENAI_API_KEY && process.env.NIMBA_AI_MODE === 'off'
+    if (process.env.CHECK_MODEL === 'on' ? !enabled : !disabled) process.exitCode = 1
+  }
   try {
     console.error('private-value')
     const event = row => console.log(JSON.stringify(row))
     event({ event: 'run.start', name: 'private-value' })
+    if (process.env.RECOVERY) {
+      for (const phase of ['diagnosing', 'diagnosed', 'verifying', 'applied', 'retrying', 'private-value']) {
+        event({ event: 'recovery', phase, task: 'private-value', summary: '::error::private-value',
+          files: ['private-value'], path: '1/2', attempt: 1 })
+      }
+    }
     event({ event: 'message', message: '::error::private-value' })
     if (process.env.INVALID) console.log('private-value')
     event({ event: 'step.end', name: 'private-value', path: '1/2', status: 'done', durationMs: 15 })
@@ -41,6 +53,16 @@ function run(inputs, env = {}, entry = '../src/run.mjs') {
   try {
     const file = join(cwd, 'outputs')
     writeFileSync(file, '')
+    if (env.GITHUB_EVENT_NAME === 'workflow_dispatch') {
+      const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim()
+      git('init', '-q')
+      git('add', 'outputs')
+      git('-c', 'user.name=Example', '-c', 'user.email=user@example.com', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'Example')
+      const event = join(cwd, '.git', 'event.json')
+      writeFileSync(event, JSON.stringify({ repository: { default_branch: 'main', full_name: 'owner/sample' } }))
+      if (env.DIRTY) writeFileSync(join(cwd, 'untrusted'), '')
+      env = { GITHUB_EVENT_PATH: event, GITHUB_SHA: git('rev-parse', 'HEAD'), ...env }
+    }
     const result = spawnSync(process.execPath, [join(import.meta.dirname, entry)], {
       cwd, encoding: 'utf8', env: {
         PATH: process.env.PATH, SystemRoot: process.env.SystemRoot ?? '', GITHUB_OUTPUT: file, GITHUB_STEP_SUMMARY: join(cwd, 'summary'),
@@ -68,6 +90,44 @@ function run(inputs, env = {}, entry = '../src/run.mjs') {
 
 if (process.env.MOCK_CLI) mockCli()
 else {
+  test('recovery is explicit and reports only trusted labels, step numbers and attempts', () => {
+    for (const context of [{}, { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'workflow_dispatch',
+      GITHUB_REPOSITORY: 'owner/sample', GITHUB_REF: 'refs/heads/main' }]) {
+      const result = run({ INPUT_FLOW: 'custom_validation', INPUT_HEAL: 'true' }, {
+        ...context, CHECK_MODEL: 'on', NIMBA_AI_KEY: 'private-value', RECOVERY: 'true',
+      }, '../run/index.mjs')
+      assert.equal(result.status, 0, result.log)
+      assert.deepEqual(result.args, ['flow', 'run', 'custom_validation', '--json', '--no-prompt', '--heal'])
+      assert.match(stripVTControlCharacters(result.log), /Recovery · Step 1\/2 · Attempt 1 +Retrying task/)
+      assert.match(result.summary, /Attempt 1 · Applied correction to the working tree/)
+    }
+  })
+
+  test('ordinary PR runs disable recovery and reject unexpected repairs even on CLI success', () => {
+    const env = { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'pull_request', NIMBA_AI_MODE: 'repair',
+      NIMBA_AI_KEY: 'private-value', OPENAI_API_KEY: 'private-value', CHECK_MODEL: 'off' }
+    const inputs = { INPUT_TASK: 'deploy' }
+    const ok = run(inputs, env, '../run/index.mjs')
+    assert.equal(ok.status, 0, ok.log)
+    assert.ok(!ok.args.includes('--heal'))
+    assert.equal(run(inputs, { ...env, RECOVERY: 'true' }, '../run/index.mjs').status, 1)
+  })
+
+  test('recovery fails closed before CLI execution outside a trusted checkout or for package operations', () => {
+    const dispatch = { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'workflow_dispatch',
+      GITHUB_REPOSITORY: 'owner/sample', GITHUB_REF: 'refs/heads/main' }
+    for (const env of [
+      ...['pull_request', 'pull_request_target', 'workflow_run', 'push'].map(GITHUB_EVENT_NAME => ({ ...dispatch, GITHUB_EVENT_NAME })),
+      { ...dispatch, GITHUB_SHA: '0'.repeat(40) }, { ...dispatch, DIRTY: 'yes' }, { ...dispatch, GITHUB_REF: 'refs/heads/test' },
+      { NIMBA_HEAL: 'yes' }, { NIMBA_TASK: 'promote_package_version' }, { NIMBA_TASK: 'create_package_version' },
+      ...['ci_build_unlocked', 'ci_build_unlocked_feature', 'ci_promote_unlocked', 'ci_test_package']
+        .map(NIMBA_FLOW => ({ NIMBA_FLOW, NIMBA_TASK: '' })),
+    ]) {
+      const result = run({ NIMBA_TASK: 'deploy', NIMBA_HEAL: 'true' }, env)
+      assert.equal(result.status, 1)
+      assert.equal(result.args, null)
+    }
+  })
   test('the Node action maps GitHub inputs and publishes the selected outputs directly', () => {
     const result = run({
       INPUT_FLOW: 'ci_build_unlocked', INPUT_ORG: 'hub', 'INPUT_PACKAGE-HUB-ID': hub, 'INPUT_DELETE-ORG': 'true',
@@ -138,6 +198,7 @@ else {
   test('rejects invalid inputs before starting the CLI', () => {
     for (const inputs of [
       {}, { NIMBA_FLOW: 'x', NIMBA_TASK: 'y' }, { NIMBA_FLOW: 'x', NIMBA_OPTIONS: '[]' },
+      { NIMBA_TASK: 'deploy', NIMBA_ORG: '--heal' },
       { NIMBA_TASK: 'x', NIMBA_OUTPUTS: JSON.stringify(fields) }, { NIMBA_FLOW: 'x', NIMBA_OUTPUTS: '{"token":"1.token"}' },
       { NIMBA_TASK: 'ci_build_unlocked', NIMBA_PACKAGE_HUB_ID: hub }, { NIMBA_FLOW: 'x', NIMBA_PACKAGE_HUB_ID: hub },
       { NIMBA_FLOW: 'ci_promote_unlocked', NIMBA_PACKAGE_HUB_ID: 'devhub' },

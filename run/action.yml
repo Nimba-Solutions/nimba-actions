@@ -1,6 +1,9 @@
 name: Run Nimba
 description: Run one Nimba flow or task after setup.
 inputs:
+  heal:
+    description: Allow in-place recovery on a trusted default-branch manual run. Package operations are excluded.
+    default: 'false'
   capture-failure:
     description: Save source validation diagnostics for the failure action.
     default: 'false'
