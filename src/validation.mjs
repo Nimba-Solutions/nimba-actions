@@ -32,11 +32,21 @@ function result(env, fixed, verifiedBot, commit) {
   if (env.RESULT !== 'success' || env.CLEANUP !== 'success') return [
     'error', 'Validation incomplete', 'A maintainer should check the run and retry validation.'
   ]
-  return [
-    'success', verifiedBot ? 'Automatic fix passed fresh validation' : 'Source validation passed',
-    verifiedBot ? 'Nimba validated this commit in a fresh scratch org with automatic fixes disabled. ' + review : '',
-    'Confirm that all other checks and required reviews pass before merging.'
-  ]
+  if (env.TEST_PACKAGE === 'true') {
+    for (const [outcome, stage] of [[env.BUILD, 'Package build'], [env.INSTALL, 'Package installation and tests']]) {
+      if (outcome === 'success') continue
+      const reason = outcome === 'failure' ? 'failed' : outcome === 'cancelled' ? 'cancelled' : 'incomplete'
+      return [
+        outcome === 'failure' ? 'failure' : 'error', stage + ' ' + reason,
+        'Open the validation run to check the package job. Resolve the issue and rerun validation.'
+      ]
+    }
+  } else if (env.TEST_PACKAGE !== 'false' || env.BUILD !== 'skipped' || env.INSTALL !== 'skipped') {
+    return ['error', 'Validation incomplete', 'Check the package configuration and rerun validation.']
+  }
+  return verifiedBot
+    ? ['success', 'Nimba automatically fixed a validation failure', 'The corrected commit passed a fresh validation run.']
+    : ['success', 'Nimba validation passed']
 }
 
 async function updateComment(request, number, body, current) {
@@ -98,15 +108,13 @@ export async function reportValidation(env, event, request) {
     state, context, description, target_url: fixed ? checks : run
   })
 
-  const count = /^\d+$/.test(env.APEX_PASSED) ? ' · ' + env.APEX_PASSED + ' Apex tests passed' : ''
   const icon = { success: '✅', pending: '⚠️', failure: '❌', error: '⏹️' }[state]
-  const body = [
-    marker, '### ' + icon + ' Nimba · ' + description,
-    (fixed ? '[Original ' + pr.head.sha.slice(0, 7) + '](' + url + '/commit/' + pr.head.sha + ') → ' : '') +
-      '[' + head.slice(0, 7) + '](' + commit + ')' + count + ' · [View run](' + run + ') · [All checks](' + checks + ')',
-    ...notes,
-    env.TEST_PACKAGE === 'true' ? 'Package build and installation report separately in Checks.' : ''
-  ].filter(Boolean).join('\n\n')
+  const heading = state === 'success' ? description : 'Nimba · ' + description
+  const links = bot && state === 'success'
+    ? '[View automatic fix](' + commit + ') · [View validation run](' + run + ')'
+    : (fixed ? '[Original ' + pr.head.sha.slice(0, 7) + '](' + url + '/commit/' + pr.head.sha + ') → ' : '') +
+      '[' + head.slice(0, 7) + '](' + commit + ') · [View validation run](' + run + ') · [All checks](' + checks + ')'
+  const body = [marker, '### ' + icon + ' ' + heading, ...notes, links].filter(Boolean).join('\n\n')
   try {
     await updateComment(request, pr.number, body, current)
   } catch {
