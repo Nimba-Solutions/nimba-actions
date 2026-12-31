@@ -4,14 +4,14 @@ Validate Salesforce changes on pull requests, publish tested unlocked betas and 
 
 ## Before the first run
 
-Commit `nimba.yml` and scratch org definitions for `feature` and `release` in your Salesforce repository. The Dev Hub must support scratch orgs and unlocked packaging. Allow GitHub Actions to use the shared workflows in `Nimba-Solutions/nimba-actions`.
+Commit `nimba.yml` and scratch org definitions for `feature` and `release` in your Salesforce repository. The Dev Hub must support scratch orgs. Enable unlocked packaging if you build packages. Allow GitHub Actions to use the shared workflows in `Nimba-Solutions/nimba-actions`.
 
-Under **Settings → Secrets and variables → Actions**, set two repository variables from the [Nimba CLI release](https://github.com/Nimba-Solutions/nimba/releases/tag/v0.1.0-beta.12).
+The CLI release is private. Confirm that your team has read access to `Nimba-Solutions/nimba` before installing these workflows. Under **Settings → Secrets and variables → Actions**, set two repository variables from the [Nimba CLI release](https://github.com/Nimba-Solutions/nimba/releases/tag/v0.1.0-beta.13).
 
 | Variable | Value |
 | --- | --- |
-| `NIMBA_VERSION` | `0.1.0-beta.12` without a leading `v` |
-| `NIMBA_SHA256` | `19ea18d4ce2a2851a85e9c4f45ed421088c93cb6e0e55b6f1b4c41b377a5bb64` |
+| `NIMBA_VERSION` | `0.1.0-beta.13` without a leading `v` |
+| `NIMBA_SHA256` | `76a1188ca6c8bdee1ed1bb9edc32381897ea411462e413a943b23196e0778e10` |
 
 Under **Settings → Environments**, create the environments for the stages you use. Set `NIMBA_HUB_ID` to the Salesforce Dev Hub ID (`00D`) and `NIMBA_PACKAGE_ID` to the 18-character unlocked package ID (`0Ho`) where listed.
 
@@ -42,6 +42,19 @@ Copy the files you need into `.github/workflows/` in your repository. Keep the f
 | Nimba · Stable validation and promotion | [nimba-promote.yml](examples/nimba-promote.yml) | Manually. Retests the beta, requests approval, promotes it in Salesforce and publishes a GitHub release under `release/<version>`. |
 
 **Review access before enabling PRs.** The feature example trusts repository writers to run project code with validation credentials. It grants write access to repository contents, PR comments and commit statuses. See [PR approval options, automatic fixes and required checks](docs/validation.md#install-the-feature-workflow) before enabling it. The release examples grant content write access only to the publication jobs.
+
+## Choose what runs
+
+Use the feature caller’s `with` block to set PR policy. Set automatic fixes in the project’s `nimba.yml`. All four switches default to `false`. The [example caller](examples/nimba-feature.yml) opts into writer access and selects package testing by event.
+
+| Setting | Location | Effect when enabled |
+| --- | --- | --- |
+| `writer-prs` | Feature caller | Allow trusted writers to run same-repository validation. Required for automatic commits. |
+| `test-package` | Feature caller | Include package build, installation and tests in the final result. |
+| `capture-failure` | Feature caller | Save diagnostics after source failure. Disables automatic fixes for that run. |
+| `fix` | `nimba.yml` | Allow automatic fixes on eligible Apex changes. The bot’s follow-up run always has fixes disabled. |
+
+For a source-only rollout, set `test-package: false` in the caller. To test the package on every PR, set it to `true`. For the first run, leave `fix` off and confirm that source validation succeeds.
 
 ## Validate and release
 

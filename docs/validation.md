@@ -26,11 +26,19 @@ For review-based validation, set `writer-prs: false`, configure required reviewe
 
 ## Enable automatic fixes
 
-Use Nimba CLI `0.1.0-beta.12` and add `fix: true` at the top level of `nimba.yml`. Leave `capture-failure` off and remove separate recovery callers.
+Use Nimba CLI `0.1.0-beta.13` and add `fix: true` at the top level of `nimba.yml`. Leave `capture-failure` off and remove separate recovery callers.
 
 The source job can fix a missing identifier when a writer opens a same-repository PR that changes only existing Apex implementation classes in `force-app/main/default/classes`. The runner downloads a local model on the first diagnosis request. Nimba retries deployment in the same scratch org and continues the flow. After validation passes, the action checks the PR revision and file contents again, commits the fix and links to it in the summary. A failed write fails the job.
 
 GitHub can require approval to run validation on a commit from the repository token. Bot runs validate the new revision with automatic fixes disabled. Package jobs, fork PRs, protected head branches and runs requesting outputs cannot publish fixes.
+
+## Verify the setup on a draft PR
+
+Start with a branch that passes validation. Change only an existing Apex implementation class. Misspell a reference to a local variable, leave its declaration intact and open a draft PR. Keep the draft unmerged.
+
+1. Check the original run for the compiler error. If Nimba cannot verify a correction, the run stays failed. Open the summary for the reason.
+2. If the retry passes, inspect the bot commit. The original revision stays red and the correction waits for independent validation. Approve the workflow if GitHub asks.
+3. Check the latest commit for **Nimba / Validated revision**. After every enabled job passes, the same comment links to the fix and the fresh run. Close the draft when you finish testing.
 
 ## Save diagnostics instead of applying fixes
 

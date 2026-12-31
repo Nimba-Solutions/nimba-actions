@@ -61,6 +61,21 @@ for workflow in ("feature", "beta", "install", "promote"):
         for step in job.get("steps", []):
             assert step["name"], (workflow, key)
             check_action(step)
+for workflow in ("feature", "beta", "install", "promote"):
+    caller = yaml.safe_load((root / "examples" / f"nimba-{workflow}.yml").read_text(encoding="utf8"))
+    target = yaml.safe_load((root / ".github/workflows" / f"{workflow}.yml").read_text(encoding="utf8"))
+    assert caller["name"] == target["name"]
+    invocation = caller["jobs"][workflow]
+    assert invocation["uses"] == prefix + f".github/workflows/{workflow}.yml@v0.17.0"
+    inputs = target[True]["workflow_call"].get("inputs", {})
+    supplied = invocation.get("with", {})
+    assert set(supplied) <= set(inputs)
+    assert all(key in supplied for key, spec in inputs.items() if spec.get("required"))
+    for key, job in target["jobs"].items():
+        for permission, level in job.get("permissions", target["permissions"]).items():
+            assert caller["permissions"].get(permission) in (level, "write"), (workflow, key, permission)
+    for step in caller["jobs"].get("publish", {}).get("steps", []):
+        check_action(step)
 assert refs == {"v0.17.0"}, refs
 for key in ("source", "build", "install"):
     setup = steps("feature", key)[0]
