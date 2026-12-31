@@ -20,6 +20,8 @@ const values = {
 function mockCli() {
   const args = process.argv.slice(2)
   writeFileSync('args', JSON.stringify(args))
+  if (process.env.NIMBA_HEAL !== undefined || process.env.NIMBA_HEAL_MODE !== undefined ||
+      (process.env.CHECK_MODEL && process.env.NIMBA_HEAL_TRUSTED !== process.env.EXPECT_TRUSTED)) process.exitCode = 1
   if (process.env.CHECK_MODEL) {
     const enabled = process.env.NIMBA_AI_KEY === 'private-value' && process.env.NIMBA_AI_MODE !== 'off'
     const disabled = !process.env.NIMBA_AI_KEY && !process.env.OPENAI_API_KEY && process.env.NIMBA_AI_MODE === 'off'
@@ -90,9 +92,44 @@ function run(inputs, env = {}, entry = '../src/run.mjs') {
 
 if (process.env.MOCK_CLI) mockCli()
 else {
-  test('recovery is explicit and reports only trusted labels, step numbers and attempts', () => {
-    for (const context of [{}, { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'workflow_dispatch',
-      GITHUB_REPOSITORY: 'owner/sample', GITHUB_REF: 'refs/heads/main' }]) {
+  const dispatch = { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'workflow_dispatch',
+    GITHUB_REPOSITORY: 'owner/sample', GITHUB_REF: 'refs/heads/main' }
+  const model = { NIMBA_AI_KEY: 'private-value', OPENAI_API_KEY: 'private-value', NIMBA_HEAL_TRUSTED: 'stale' }
+  test('trusted runs leave recovery to nimba.yml when both inputs are omitted', () => {
+    for (const context of [{}, dispatch]) {
+      const result = run({ INPUT_TASK: 'deploy' }, {
+        ...context, ...model, CHECK_MODEL: 'on', EXPECT_TRUSTED: 'true', RECOVERY: 'true',
+      }, '../run/index.mjs')
+      assert.equal(result.status, 0, result.log)
+      assert.deepEqual(result.args, ['task', 'run', 'deploy', '--json', '--no-prompt'])
+    }
+  })
+
+  test('trusted runs honor overrides and remove the inherited trust marker', () => {
+    for (const [inputs, flags, enabled] of [
+      [{ INPUT_HEAL: 'false' }, ['--no-heal'], false],
+      [{ 'INPUT_HEAL-MODE': 'analyze' }, ['--heal-mode', 'analyze'], true],
+      [{ INPUT_HEAL: 'true', 'INPUT_HEAL-MODE': 'repair' }, ['--heal', '--heal-mode', 'repair'], true],
+    ]) {
+      const result = run({ INPUT_TASK: 'deploy', ...inputs }, {
+        ...model, CHECK_MODEL: enabled ? 'on' : 'off',
+      }, '../run/index.mjs')
+      assert.equal(result.status, 0, result.log)
+      assert.deepEqual(result.args.slice(5), flags)
+    }
+  })
+
+  test('the model restriction overrides explicit and inherited activation', () => {
+    for (const inputs of [{}, { INPUT_HEAL: 'true' }, { 'INPUT_HEAL-MODE': 'repair' }]) {
+      const result = run({ INPUT_TASK: 'deploy', ...inputs }, {
+        ...model, CHECK_MODEL: 'off', NIMBA_AI_MODE: 'off',
+      }, '../run/index.mjs')
+      assert.equal(result.status, 0, result.log)
+    }
+  })
+
+  test('recovery reports only trusted labels, step numbers and attempts', () => {
+    for (const context of [{}, dispatch]) {
       const result = run({ INPUT_FLOW: 'custom_validation', INPUT_HEAL: 'true' }, {
         ...context, CHECK_MODEL: 'on', NIMBA_AI_KEY: 'private-value', RECOVERY: 'true',
       }, '../run/index.mjs')
@@ -104,8 +141,8 @@ else {
   })
 
   test('ordinary PR runs disable recovery and reject unexpected repairs even on CLI success', () => {
-    const env = { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'pull_request', NIMBA_AI_MODE: 'repair',
-      NIMBA_AI_KEY: 'private-value', OPENAI_API_KEY: 'private-value', CHECK_MODEL: 'off' }
+    const env = { ...model, GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'pull_request', NIMBA_AI_MODE: 'repair',
+      CHECK_MODEL: 'off' }
     const inputs = { INPUT_TASK: 'deploy' }
     const ok = run(inputs, env, '../run/index.mjs')
     assert.equal(ok.status, 0, ok.log)
@@ -114,18 +151,34 @@ else {
   })
 
   test('recovery fails closed before CLI execution outside a trusted checkout or for package operations', () => {
-    const dispatch = { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'workflow_dispatch',
-      GITHUB_REPOSITORY: 'owner/sample', GITHUB_REF: 'refs/heads/main' }
     for (const env of [
       ...['pull_request', 'pull_request_target', 'workflow_run', 'push'].map(GITHUB_EVENT_NAME => ({ ...dispatch, GITHUB_EVENT_NAME })),
       { ...dispatch, GITHUB_SHA: '0'.repeat(40) }, { ...dispatch, DIRTY: 'yes' }, { ...dispatch, GITHUB_REF: 'refs/heads/test' },
       { NIMBA_HEAL: 'yes' }, { NIMBA_TASK: 'promote_package_version' }, { NIMBA_TASK: 'create_package_version' },
+      { NIMBA_HEAL: 'false', NIMBA_HEAL_MODE: 'repair' }, { NIMBA_HEAL_MODE: 'unknown' },
       ...['ci_build_unlocked', 'ci_build_unlocked_feature', 'ci_promote_unlocked', 'ci_test_package']
         .map(NIMBA_FLOW => ({ NIMBA_FLOW, NIMBA_TASK: '' })),
     ]) {
       const result = run({ NIMBA_TASK: 'deploy', NIMBA_HEAL: 'true' }, env)
       assert.equal(result.status, 1)
       assert.equal(result.args, null)
+    }
+  })
+
+  test('restricted contexts ignore YAML, strip credentials and reject mode-only activation', () => {
+    for (const context of [
+      { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'pull_request' },
+      { ...dispatch, DIRTY: 'yes' }, { INPUT_FLOW: 'ci_build_unlocked' }, { 'INPUT_CAPTURE-FAILURE': 'true' },
+    ]) {
+      for (const heal of ['', 'false']) {
+        const result = run({ INPUT_FLOW: 'ci_validate_source', INPUT_HEAL: heal, 'INPUT_HEAL-MODE': '' },
+          { ...context, ...model, CHECK_MODEL: 'off' }, '../run/index.mjs')
+        assert.equal(result.status, 0, result.log)
+        assert.deepEqual(result.args.slice(5), [])
+      }
+      const denied = run({ INPUT_FLOW: 'ci_validate_source', 'INPUT_HEAL-MODE': 'repair' }, context, '../run/index.mjs')
+      assert.equal(denied.args, null)
+      assert.equal(denied.status, 1)
     }
   })
   test('the Node action maps GitHub inputs and publishes the selected outputs directly', () => {
