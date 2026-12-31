@@ -289,6 +289,22 @@ class Guards(unittest.TestCase):
             self.assertNotIn("private-key", rendered)
             self.assertIn("output.patch", (self.dir / "out").read_text())
 
+    def test_commit_policy_requires_enabled_repair_and_commit(self):
+        # Simulate the normalized settings returned by the CLI's Flowkit dependency.
+        package = self.dir / "node_modules/@db-lyon/flowkit"
+        package.mkdir(parents=True)
+        (package / "recovery.js").write_text("exports.recoveryConfig = text => JSON.parse(text).heal")
+        manifest = self.dir / "nimba.yml"
+        settings = dict(mode="repair", apply="commit", max_attempts=4)
+        for override, allowed in [({}, True), (dict(enabled=True), True), (dict(enabled=False), False),
+                                  (dict(mode="analyze"), False), (dict(apply="patch"), False)]:
+            with self.subTest(override=override):
+                manifest.write_text(json.dumps({"heal": {**settings, **override}}))
+                result = subprocess.run(["node", root / "src/policy.mjs", self.dir / "cli", manifest],
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode == 0, allowed, result.stderr)
+                self.assertEqual(result.stdout.strip(), "4" if allowed else "")
+
     def test_analysis_no_source_or_secret_output(self):
         env = dict(self.env, RUNNER_TEMP=str(self.dir), MODE="analyze", NIMBA_CLI=str(self.dir / "cli"),
                    NIMBA_AI_MODE="analyze", NIMBA_AI_PROVIDER="anthropic", NIMBA_AI_MODEL="model",

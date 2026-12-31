@@ -40,6 +40,27 @@ async function trustedCheckout(env) {
   }
 }
 
+async function healing(env, name, outputs, args) {
+  const { NIMBA_HEAL: heal = '', NIMBA_HEAL_MODE: mode = '' } = env
+  if (!['', 'true', 'false'].includes(heal)) throw new InputError('Set heal to true or false.')
+  if (!['', 'analyze', 'repair'].includes(mode)) throw new InputError('Set heal-mode to analyze or repair.')
+  if (heal === 'false' && mode) throw new InputError('Remove heal-mode when disabling recovery.')
+
+  const requested = heal === 'true' || !!mode
+  if (/(?:^|[_.:-])(?:package|packaged|unlocked)(?:$|[_.:-])/i.test(name) ||
+      env.NIMBA_CAPTURE_FAILURE === 'true' || env.NIMBA_PACKAGE_HUB_ID || outputs.length) {
+    if (requested) throw new InputError('Recovery cannot run with package operations or failure capture.')
+    return false
+  }
+  if (!await trustedCheckout(env)) {
+    if (requested) throw new InputError('Recovery requires a clean checkout of the manually dispatched default branch or a local run.')
+    return false
+  }
+  if (heal) args.push(heal === 'true' ? '--heal' : '--no-heal')
+  if (mode) args.push('--heal-mode', mode)
+  return heal !== 'false' && env.NIMBA_AI_MODE !== 'off'
+}
+
 async function inputs(env) {
   const { NIMBA_CLI: cli, NIMBA_FLOW: flow, NIMBA_TASK: task, NIMBA_ORG: org, NIMBA_DELETE_ORG: remove = 'false' } = env
   if (!cli || !isAbsolute(cli)) throw new InputError('Run Nimba setup first.')
@@ -47,16 +68,7 @@ async function inputs(env) {
   if (!['true', 'false'].includes(remove) || (task && remove === 'true')) throw new InputError('Only flows support delete-org.')
   const args = [cli, flow ? 'flow' : 'task', 'run', flow || task, '--json', '--no-prompt']
   const outputs = entries(env.NIMBA_OUTPUTS)
-  const heal = env.NIMBA_HEAL === 'true'
-  if (!['true', 'false'].includes(env.NIMBA_HEAL ?? 'false')) throw new InputError('Set heal to true or false.')
-  if (heal) {
-    if (/(?:^|[_.:-])(?:package|packaged|unlocked)(?:$|[_.:-])/i.test(flow || task) ||
-        env.NIMBA_CAPTURE_FAILURE === 'true' || env.NIMBA_PACKAGE_HUB_ID || outputs.length) {
-      throw new InputError('Recovery cannot run with package operations or failure capture.')
-    }
-    if (!await trustedCheckout(env)) throw new InputError('Recovery requires a clean checkout of the manually dispatched default branch or a local run.')
-    args.push('--heal')
-  }
+  const heal = await healing(env, flow || task, outputs, args)
   if (org?.startsWith('-')) throw new InputError('An org name cannot begin with a dash.')
   if (org) args.push('--org', org)
   const hub = env.NIMBA_PACKAGE_HUB_ID
@@ -89,7 +101,10 @@ async function run(args, heal) {
   let capture = process.env.NIMBA_CAPTURE_FAILURE === 'true' && args[1] === 'flow' && args[3] === sourceFlow
     ? new Capture() : undefined
   const env = { ...process.env }
+  delete env.NIMBA_HEAL_TRUSTED
+  if (heal && !env.NIMBA_HEAL && !env.NIMBA_HEAL_MODE) env.NIMBA_HEAL_TRUSTED = 'true'
   delete env.NIMBA_HEAL
+  delete env.NIMBA_HEAL_MODE
   if (!heal) {
     for (const key of Object.keys(env)) {
       if (/^(NIMBA_AI_.*|OPENAI_API_KEY|ANTHROPIC_API_KEY)$/i.test(key)) delete env[key]
