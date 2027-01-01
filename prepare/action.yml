@@ -93,14 +93,14 @@ runs:
         node-version: '24'
         package-manager-cache: false
     - name: Install Nimba and the Salesforce CLI
-      uses: Nimba-Solutions/nimba-actions/setup@v0.19.0
+      uses: Nimba-Solutions/nimba-actions/setup@v0.19.1
       with:
         version: ${{ inputs.version }}
         sha256: ${{ inputs.sha256 }}
         sf-version: '2.162.7'
         runtime-token: ${{ inputs.runtime-token }}
     - name: Sign in to the Dev Hub
-      uses: Nimba-Solutions/nimba-actions/auth@v0.19.0
+      uses: Nimba-Solutions/nimba-actions/auth@v0.19.1
       with:
         auth-url: ${{ inputs.auth-url }}
     - name: Check out the selected commit

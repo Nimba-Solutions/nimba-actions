@@ -409,7 +409,7 @@ class Guards(unittest.TestCase):
             self.assertEqual(action["inputs"][field]["default"], expected)
         self.assertFalse(action["inputs"]["key"]["required"])
         self.assertNotIn("actions/cache", str(action["runs"]["steps"]))
-        self.assertEqual(setup["uses"], "Nimba-Solutions/nimba-actions/setup@v0.19.0")
+        self.assertEqual(setup["uses"], "Nimba-Solutions/nimba-actions/setup@v0.19.1")
         self.assertFalse(any("checkout" in str(s) or "/auth@" in str(s) for s in job["steps"] + action["runs"]["steps"]))
         self.assertNotIn("GH_TOKEN", model["env"])
         self.assertNotIn("NIMBA_AI_KEY", verify["env"] | publish["env"])

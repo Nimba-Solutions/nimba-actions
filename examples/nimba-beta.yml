@@ -11,7 +11,7 @@ permissions:
 jobs:
   beta:
     name: Beta validation
-    uses: Nimba-Solutions/nimba-actions/.github/workflows/beta.yml@v0.19.0
+    uses: Nimba-Solutions/nimba-actions/.github/workflows/beta.yml@v0.19.1
 
   publish:
     name: Publish tested beta on GitHub
@@ -21,7 +21,7 @@ jobs:
       contents: write
     steps:
       - name: Publish release notes and installation links
-        uses: Nimba-Solutions/nimba-actions/publish@v0.19.0
+        uses: Nimba-Solutions/nimba-actions/publish@v0.19.1
         with:
           channel: beta
           version-id: ${{ needs.beta.outputs.version-id }}
