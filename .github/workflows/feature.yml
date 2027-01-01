@@ -85,7 +85,7 @@ jobs:
         run: node "$NIMBA_CLI" org create feature
       - name: Deploy source and run Apex tests
         id: execute
-        uses: Nimba-Solutions/nimba-actions/run@v0.20.0
+        uses: Nimba-Solutions/nimba-actions/run@feat/durable-inline-fixes
         env:
           NIMBA_AI_PROVIDER: ${{ inputs.fix-provider || vars.NIMBA_AI_PROVIDER }}
           NIMBA_AI_MODEL: ${{ inputs.fix-model || vars.NIMBA_AI_MODEL }}

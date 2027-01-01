@@ -134,7 +134,12 @@ function verifiedChanges(events, { merge, head }) {
   }
   check(expected.size <= 5 && git('rev-parse', 'HEAD').toString().trim() === merge)
   const changes = git('status', '--porcelain', '-z', '--untracked-files=all').toString().split('\0').slice(0, -1)
-  check(changes.length === expected.size)
+  if (changes.length !== expected.size) {
+    const reports = changes.filter(line => /^\?\? test_results\.(xml|json)$/.test(line)).length
+    const local = changes.filter(line => /^\?\? \.(?:sf|sfdx|nimba)\//.test(line)).length
+    throw new FixError('Expected ' + expected.size + ' verified files but found ' + changes.length +
+      ' working tree changes (' + reports + ' test reports, ' + local + ' local state files). No commit was made.')
+  }
   const additions = []
   const edits = []
   for (const [path, digest] of expected) {
@@ -148,8 +153,10 @@ function verifiedChanges(events, { merge, head }) {
     const bytes = readFileSync(path)
     check(implementation(original) && implementation(bytes))
     const content = bytes.toString('utf8').replaceAll('\r\n', '\n')
-    check(content !== original.toString('utf8').replaceAll('\r\n', '\n') &&
-      createHash('sha256').update(content).digest('hex') === digest)
+    if (content === original.toString('utf8').replaceAll('\r\n', '\n') ||
+        createHash('sha256').update(content).digest('hex') !== digest) {
+      throw new FixError('A corrected file differs from the verified digest or has no change. No commit was made.')
+    }
     edits.push({ path, original: original.toString('utf8'), content })
     additions.push({ path, contents: Buffer.from(content).toString('base64') })
   }
@@ -160,7 +167,8 @@ export async function publishFix(pr, events, override) {
   let verified
   try {
     verified = verifiedChanges(events, pr)
-  } catch {
+  } catch (error) {
+    if (error instanceof FixError) throw error
     throw new FixError('The working tree does not match the verified Apex fixes. No commit was made.')
   }
   const { additions, edits } = verified
