@@ -323,6 +323,17 @@ else {
     }
   })
 
+  test('reports only recognized package failures and omits Salesforce details', () => {
+    const message = 'Salesforce package version is not yet available.'
+    const failure = text => run({ NIMBA_FLOW: 'demo' }, {
+      FAILED: '1', STEP_NAME: 'install_package', FAILURE_MESSAGE: text,
+    }).summary
+    const summary = failure(message + '\nprivate-value')
+    assert.match(summary, /package version is not yet available/)
+    assert.doesNotMatch(summary, /private-value/)
+    assert.doesNotMatch(failure(message + ' private-value'), /package version/)
+  })
+
   test('reports lost daemon replies without exposing arbitrary CLI errors', () => {
     const message = 'Connection lost. Check run status before repeating any change.'
     const failure = text => run({ NIMBA_FLOW: 'demo' }, { FAILED: '1', FAILURE_MESSAGE: text }).summary

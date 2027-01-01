@@ -38,6 +38,12 @@ function detail(row) {
 
 function diagnosis(text) {
   if (typeof text !== 'string') return ''
+  const [first] = text.split('\n', 1)
+  if ([
+    'Salesforce package version is not yet available.',
+    'Salesforce is busy with another package operation.',
+    'Salesforce rejected the package installation.',
+  ].includes(first)) return first
   if (text === 'Connection lost. Check run status before repeating any change.')
     return 'Lost the daemon connection. Check Salesforce for pending work before retrying.'
   if (/^(Flow|Task) "[\w.:-]+" not found in configuration$/.test(text))
