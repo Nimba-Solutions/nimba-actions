@@ -1,6 +1,7 @@
 import { writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { findPackageJSON } from 'node:module'
+import { Readable } from 'node:stream'
 import { pathToFileURL } from 'node:url'
 
 const maxArchive = 1100000
@@ -36,7 +37,7 @@ export function artifactStore(pr, env, require, directory) {
     const zip = await require('jszip').loadAsync(bytes)
     const entry = zip.file('turn')
     if (!entry || Object.keys(zip.files).length !== 1) throw new Error('Unexpected archive')
-    return bounded({ ok: true, body: entry.nodeStream() })
+    return bounded({ ok: true, body: new Readable().wrap(entry.nodeStream()) })
   }
 
   async function write(name, bytes) {
