@@ -1,4 +1,5 @@
 import { stripVTControlCharacters } from 'node:util'
+import { sensitiveIdentifier } from './identifier.mjs'
 
 const tones = { done: 32, skipped: 90, failed: 31, ignored: 33, active: 36, title: 1 }
 const icons = { done: '✓', skipped: '–', failed: '×', ignored: '!', active: '◉' }
@@ -6,7 +7,7 @@ const paint = (tone, text) => process.env.GITHUB_ACTIONS === 'true' && !process.
   ? `\x1b[${tones[tone]}m${text}\x1b[0m` : text
 const muted = text => paint('skipped', text)
 const rule = '─'.repeat(84)
-const label = (name, fallback) => typeof name === 'string' && /^[a-zA-Z][a-zA-Z0-9_]{0,80}$/.test(name) ? name : fallback
+const label = (name, fallback) => typeof name === 'string' && /^[a-zA-Z][a-zA-Z0-9_]{0,80}$/.test(name) && !sensitiveIdentifier(name) ? name : fallback
 const pathOf = row => typeof row.path === 'string' && /^\d+(?:\/\d+){0,30}$/.test(row.path) ? row.path : ''
 const length = text => stripVTControlCharacters(text).length
 const space = n => ' '.repeat(Math.max(2, n))
@@ -49,8 +50,8 @@ function diagnosis(text) {
     const method = /^(\w{1,80}\.\w{1,80}): /.exec(part)
     if (coverage) notes.add(coverage[1] + '% coverage · ' + coverage[2] + '% required')
     if (tests) notes.add(tests[1] + ' of ' + tests[2] + ' tests failed')
-    if (component) notes.add(component[1] + ' ' + component[2] + (/Variable does not exist: \w+\.?$/.test(part) ? ' · Undefined variable' : ''))
-    if (method && /^\d+ of \d+ tests failed\./.test(text)) notes.add(method[1])
+    if (component && !sensitiveIdentifier(component[2])) notes.add(component[1] + ' ' + component[2] + (/Variable does not exist: \w+\.?$/.test(part) ? ' · Undefined variable' : ''))
+    if (method && !sensitiveIdentifier(method[1]) && /^\d+ of \d+ tests failed\./.test(text)) notes.add(method[1])
   }
   return [...notes].join(' · ')
 }

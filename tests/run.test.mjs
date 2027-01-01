@@ -58,7 +58,8 @@ function mockCli() {
     }
     event({ event: 'message', message: '::error::private-value' })
     if (process.env.INVALID) console.log('private-value')
-    event({ event: 'step.end', name: 'private-value', path: '1/2', status: 'done', durationMs: 15 })
+    event({ event: 'step.end', name: process.env.STEP_NAME || 'private-value', path: '1/2',
+      status: process.env.STEP_NAME ? 'failed' : 'done', reason: process.env.FAILURE_MESSAGE, durationMs: 15 })
     if (!process.env.INCOMPLETE) event({
       event: 'run.end', name: process.env.WRONG_NAME ? 'other' : name,
       success: !process.env.FAILED, error: process.env.FAILURE_MESSAGE, data: { password: 'private-value' },
@@ -327,6 +328,15 @@ else {
     const failure = text => run({ NIMBA_FLOW: 'demo' }, { FAILED: '1', FAILURE_MESSAGE: text }).summary
     assert.match(failure(message), /Lost the daemon connection/)
     assert.doesNotMatch(failure(message + ' private-value'), /Lost the daemon connection/)
+  })
+
+  test('withholds credential-shaped identifiers from logs, annotations and summaries', () => {
+    const result = run({ NIMBA_FLOW: 'demo' }, { FAILED: '1', STEP_NAME: 'github_pat_SyntheticLabel',
+      FAILURE_MESSAGE: '2 of 2 tests failed.\nghp_SyntheticToken.test: error\nDemo.checkCount: error\nApexClass Org00D000000000001:2: error' })
+    for (const output of [result.log, result.summary]) {
+      assert.match(output, /Demo\.checkCount/)
+      assert.doesNotMatch(output, /synthetic|00D000000000001/i)
+    }
   })
 
   test('forwards runner cancellation and withholds results even if the CLI exits successfully',

@@ -67,7 +67,7 @@ jobs:
     steps:
       - name: Prepare Nimba and sign in to the Dev Hub
         id: prepare
-        uses: Nimba-Solutions/nimba-actions/prepare@v0.19.0
+        uses: Nimba-Solutions/nimba-actions/prepare@v0.19.1
         env:
           NIMBA_REPAIR_BOT: ${{ vars.NIMBA_REPAIR_BOT }}
         with:
@@ -83,7 +83,7 @@ jobs:
         run: node "$NIMBA_CLI" org create feature
       - name: Deploy source and run Apex tests
         id: execute
-        uses: Nimba-Solutions/nimba-actions/run@v0.19.0
+        uses: Nimba-Solutions/nimba-actions/run@v0.19.1
         env:
           NIMBA_AI_PROVIDER: ${{ inputs.fix-provider || vars.NIMBA_AI_PROVIDER }}
           NIMBA_AI_MODEL: ${{ inputs.fix-model || vars.NIMBA_AI_MODEL }}
@@ -102,7 +102,7 @@ jobs:
         run: node "$NIMBA_CLI" org delete feature
       - name: Save source validation failure
         if: failure() && inputs.capture-failure
-        uses: Nimba-Solutions/nimba-actions/failure@v0.19.0
+        uses: Nimba-Solutions/nimba-actions/failure@v0.19.1
         with:
           prepare: ${{ steps.prepare.outcome }}
           scratch: ${{ steps.scratch.outcome }}
@@ -111,7 +111,7 @@ jobs:
 
       - name: Report the automatic fix on the pull request
         if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && steps.execute.outputs.fixed-sha != ''
-        uses: Nimba-Solutions/nimba-actions/validation@v0.19.0
+        uses: Nimba-Solutions/nimba-actions/validation@v0.19.1
         env:
           GH_TOKEN: ${{ github.token }}
           FIXED_SHA: ${{ steps.execute.outputs.fixed-sha }}
@@ -131,7 +131,7 @@ jobs:
       dependencies: ${{ steps.build.outputs.dependencies }}
     steps:
       - name: Prepare Nimba and sign in to the Dev Hub
-        uses: Nimba-Solutions/nimba-actions/prepare@v0.19.0
+        uses: Nimba-Solutions/nimba-actions/prepare@v0.19.1
         env:
           NIMBA_REPAIR_BOT: ${{ vars.NIMBA_REPAIR_BOT }}
         with:
@@ -145,7 +145,7 @@ jobs:
           hub-id: ${{ vars.NIMBA_HUB_ID }}
       - name: Create the unlocked package version
         id: build
-        uses: Nimba-Solutions/nimba-actions/run@v0.19.0
+        uses: Nimba-Solutions/nimba-actions/run@v0.19.1
         env:
           GITHUB_TOKEN: ${{ github.token }}
         with:
@@ -164,7 +164,7 @@ jobs:
       name: Feature Validation
     steps:
       - name: Prepare Nimba and sign in to the Dev Hub
-        uses: Nimba-Solutions/nimba-actions/prepare@v0.19.0
+        uses: Nimba-Solutions/nimba-actions/prepare@v0.19.1
         env:
           NIMBA_REPAIR_BOT: ${{ vars.NIMBA_REPAIR_BOT }}
         with:
@@ -181,7 +181,7 @@ jobs:
         id: scratch
         run: node "$NIMBA_CLI" org create release
       - name: Install ${{ needs.build.outputs.version-number }} and run Apex tests
-        uses: Nimba-Solutions/nimba-actions/run@v0.19.0
+        uses: Nimba-Solutions/nimba-actions/run@v0.19.1
         env:
           GITHUB_TOKEN: ${{ github.token }}
         with:
@@ -208,7 +208,7 @@ jobs:
       statuses: write
     steps:
       - name: Update the PR comment and commit status
-        uses: Nimba-Solutions/nimba-actions/validation@v0.19.0
+        uses: Nimba-Solutions/nimba-actions/validation@v0.19.1
         env:
           GH_TOKEN: ${{ github.token }}
           APEX_PASSED: ${{ needs.source.outputs.apex-passed }}

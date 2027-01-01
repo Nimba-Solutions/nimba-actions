@@ -1,3 +1,5 @@
+export const sensitiveIdentifier = value => /(?:gh[pousr]_|github_pat_|^AKIA|(?:AKIA|ASIA)[a-z0-9]{16}|00D\w{12}|5Aep\w+)/i.test(value)
+
 // PR tables may include identifiers, never arbitrary source text.
 export function identifierChange(file, before, after) {
   if (!/^[A-Za-z]\w{0,79}\.cls$/.test(file)) return
@@ -7,7 +9,7 @@ export function identifierChange(file, before, after) {
     if (!after.startsWith(before.slice(0, offset)) || !after.endsWith(suffix)) continue
     const next = after.slice(offset, after.length - suffix.length)
     if (!/^[A-Za-z]\w{0,79}$/.test(next) || next === match[0]) continue
-    if ([file, match[0], next].some(name => /^(?:gh[pousr]_|github_pat_|AKIA|00D\w{12})/i.test(name))) return
+    if ([file, match[0], next].some(sensitiveIdentifier)) return
     return { file, from: match[0], to: next }
   }
 }

@@ -32,7 +32,7 @@ runs:
   using: composite
   steps:
     - name: Install the pinned CLI
-      uses: Nimba-Solutions/nimba-actions/setup@v0.19.0
+      uses: Nimba-Solutions/nimba-actions/setup@v0.19.1
       with:
         runtime-token: ${{ inputs.runtime-token }}
         version: ${{ inputs.version }}
