@@ -106,7 +106,7 @@ export function selectModel(pr, env) {
       input: JSON.stringify(input), env: { PATH: env.PATH }, timeout: 30000, stdio: ['pipe', 'pipe', 'ignore'],
     }))
   } catch {
-    throw new FixError('Check fix_options.provider and fix_options.model and install Nimba CLI 0.1.0-beta.15 or later.')
+    throw new FixError('Check fix_options.provider and fix_options.model and install Nimba CLI 0.0.1 or later.')
   }
   if (choice.provider === 'local' && choice.model !== bundledModel) {
     throw new FixError('The runner bundles ' + bundledModel + '. Set fix_options.provider for a hosted model.')

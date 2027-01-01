@@ -1,4 +1,4 @@
-// Run after setup in a checkout with access to the private CLI release.
+// Run after setup in a checkout with access to the CLI release.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'

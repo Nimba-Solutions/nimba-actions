@@ -19,7 +19,7 @@ For review-based validation, set `writer-prs: false`, configure required reviewe
 
 ## Enable automatic fixes
 
-Use Nimba CLI `0.1.0-beta.15` or later and add `fix: true` at the top level of `nimba.yml`. Leave `capture-failure` off and remove separate recovery callers.
+Use Nimba CLI `0.0.1` or later and add `fix: true` at the top level of `nimba.yml`. Leave `capture-failure` off and remove separate recovery callers.
 
 The source job can fix a missing identifier when a writer opens a same-repository PR that changes only existing Apex implementation classes in `force-app/main/default/classes`. Nimba retries deployment in the same scratch org and continues the flow. After validation passes, the action checks the PR revision and file contents again, commits the fix and links to it in the summary. A failed write fails the job.
 

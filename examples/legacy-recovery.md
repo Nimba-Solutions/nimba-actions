@@ -4,11 +4,11 @@ The following examples use separate workflows on older releases. For new project
 
 ### Diagnose failed source checks
 
-Recovery is optional. The recovery job runs Qwen3 4B on the GitHub runner by default. You need no model API key. Set `NIMBA_VERSION` and `NIMBA_SHA256` to Nimba CLI `0.1.0-beta.6` or later and its matching digest.
+Recovery is optional. The recovery job runs Qwen3 4B on the GitHub runner by default. You need no model API key. Set `NIMBA_VERSION` and `NIMBA_SHA256` to Nimba CLI `0.0.1` or later and its matching digest.
 
 On the default branch, save the feature caller as `.github/workflows/nimba-feature.yml`. Give it the workflow name `Check Salesforce source`, trigger it on `pull_request`, and set `capture-failure: true` on the job that calls `feature.yml`. Use `feature.yml@v0.11.0`. Keep the [validation approval policy](../docs/validation.md#install-the-feature-workflow).
 
-Set `NIMBA_RUNTIME_TOKEN` as a repository or organization secret for private CLI downloads. The recovery job has no access to the validation environment’s secrets. Review the default branch’s `nimba.yml` for custom recovery instructions. Save this second caller as `.github/workflows/nimba-recover.yml` on the default branch.
+Set `NIMBA_RUNTIME_TOKEN` as a repository or organization secret for the GitHub release API. The recovery job has no access to the validation environment’s secrets. Review the default branch’s `nimba.yml` for custom recovery instructions. Save this second caller as `.github/workflows/nimba-recover.yml` on the default branch.
 
 ```yaml
 name: Diagnose Salesforce failures
@@ -40,7 +40,7 @@ Set `mode: repair` only if you also authorize sending the full contents of up to
 
 Use `heal.yml@v0.11.0` instead of `recover.yml` to commit corrections through a private GitHub App. The diagnosis job has read access. A separate job checks the proposed patch and uses the app to commit against the verified PR head. The PR head branch must be unprotected and cannot start with `release/`, `beta/`, `refs/`, `nimba-repair/` or `nimba/repair/`. The pull request may change only existing Apex classes under `force-app/main/default/classes`. Nimba can edit only implementation classes cited in the deployment failure.
 
-Use Nimba CLI `0.1.0-beta.12` or later with Flowkit `0.29.0` or later. To let the app commit a correction, replace the old `heal` or `recovery` section in the default branch’s `nimba.yml` with these settings.
+Use Nimba CLI `0.0.1` or later with Flowkit `0.29.0` or later. To let the app commit a correction, replace the old `heal` or `recovery` section in the default branch’s `nimba.yml` with these settings.
 
 ```yaml
 fix: true

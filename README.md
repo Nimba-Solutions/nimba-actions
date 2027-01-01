@@ -6,12 +6,12 @@ Validate Salesforce changes on pull requests, publish tested unlocked betas and 
 
 Commit `nimba.yml` and scratch org definitions for `feature` and `release` in your Salesforce repository. The Dev Hub must support scratch orgs. Enable unlocked packaging if you build packages. Allow GitHub Actions to use the shared workflows in `Nimba-Solutions/nimba-actions`.
 
-The CLI release is private. Confirm that your team has read access to `Nimba-Solutions/nimba` before installing these workflows. Under **Settings → Secrets and variables → Actions**, set two repository variables from the [Nimba CLI release](https://github.com/Nimba-Solutions/nimba/releases/tag/v0.1.0-beta.21).
+Under **Settings → Secrets and variables → Actions**, set two repository variables from the [Nimba CLI release](https://github.com/Nimba-Solutions/nimba/releases/tag/v0.0.1).
 
 | Variable | Value |
 | --- | --- |
-| `NIMBA_VERSION` | `0.1.0-beta.21` without a leading `v` |
-| `NIMBA_SHA256` | `3e4e757f4e11babafa51979c81d97d7fd8ac2c8d28d973c407eb476398845b4c` |
+| `NIMBA_VERSION` | `0.0.1` without a leading `v` |
+| `NIMBA_SHA256` | `05e941e0ec63594da071bb657c5f61c978fdb8c1c9b7041d95105eea0d2b33ce` |
 
 Under **Settings → Environments**, create the environments for the stages you use. Set `NIMBA_HUB_ID` to the Salesforce Dev Hub ID (`00D`) and `NIMBA_PACKAGE_ID` to the 18-character unlocked package ID (`0Ho`) where listed.
 
@@ -23,7 +23,7 @@ Under **Settings → Environments**, create the environments for the stages you 
 
 Add both secrets to each environment.
 
-- `NIMBA_RUNTIME_TOKEN` needs read access to contents in the private `Nimba-Solutions/nimba` repository.
+- `NIMBA_RUNTIME_TOKEN` needs read access to contents in `Nimba-Solutions/nimba`.
 - `DEV_HUB_AUTH_URL` holds an SFDX auth URL for a dedicated Dev Hub user. Reserve permission to promote packages for **Promotion Validation**.
 
 If you are upgrading, move your branch rules, reviewers, secrets and variables to the matching environments before switching callers. Beta builds, standalone revalidation and the scratch test before promotion all use **Beta Validation**.
@@ -75,4 +75,4 @@ See [legacy recovery workflows](examples/legacy-recovery.md) for installations t
 
 Run `npm test` for the action tests. Run `python3 tests/workflows.py` with PyYAML, Bash and jq to exercise the workflow checks without Salesforce credentials.
 
-After `setup` installs the private CLI, run `node tests/daemon.mjs 0.1.0-beta.21` from this checkout. The test runs a task, a failing flow and a successful flow in a temporary project. It checks that restarting the daemon preserves the previous results without repeating the runs. It needs no Salesforce login.
+After `setup` installs the CLI, run `node tests/daemon.mjs 0.0.1` from this checkout. The test runs a task, a failing flow and a successful flow in a temporary project. It checks that restarting the daemon preserves the previous results without repeating the runs. It needs no Salesforce login.
