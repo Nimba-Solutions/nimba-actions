@@ -137,8 +137,9 @@ function verifiedChanges(events, { merge, head }) {
   if (changes.length !== expected.size) {
     const reports = changes.filter(line => /^\?\? test_results\.(xml|json)$/.test(line)).length
     const local = changes.filter(line => /^\?\? \.(?:sf|sfdx|nimba)\//.test(line)).length
-    throw new FixError('Expected ' + expected.size + ' verified files but found ' + changes.length +
-      ' working tree changes (' + reports + ' test reports, ' + local + ' local state files). No commit was made.')
+    const hint = local ? 'Check the project’s ignore rules for local Salesforce and Nimba state.'
+      : reports ? 'Disable test report files in this flow.' : 'Check for extra or missing files.'
+    throw new FixError('No commit was made. Verified files: ' + expected.size + '. Changed files: ' + changes.length + '. ' + hint)
   }
   const additions = []
   const edits = []

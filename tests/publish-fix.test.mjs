@@ -86,6 +86,10 @@ function mockCli() {
     if (scenario !== 'clean') {
       writeFileSync(path, scenario === 'tampered' ? fixed + '// other change' : fixed.replaceAll('\n', '\r\n'))
       if (scenario === 'extra') writeFileSync('unrelated', 'unrelated')
+      if (scenario === 'state') {
+        mkdirSync('.sf')
+        writeFileSync('.sf/private-state.json', '{}')
+      }
       const file = scenario === 'traversal' ? '../' + path : path
       if (scenario !== 'unreported') event({ event: 'recovery', phase: 'applied', attempt: 1, path: '2',
         files: [file], blobs: scenario === 'missing' ? undefined : { [file]: digest } })
@@ -164,11 +168,15 @@ if (scenario) {
     })
   }
   for (const name of ['success', 'clean', 'mixed', 'reader', 'bot', 'fork', 'dirty', 'parents', 'caller',
-    'protected', 'no-token', 'stale', 'denied', 'failed', 'late', 'traversal', 'missing', 'extra', 'tampered', 'unreported']) {
+    'protected', 'no-token', 'stale', 'denied', 'failed', 'late', 'traversal', 'missing', 'extra', 'state', 'tampered', 'unreported']) {
     test('inline PR fix · ' + name, t => {
       const cwd = mkdtempSync(join(tmpdir(), 'nimba-pr-'))
       t.after(() => rmSync(cwd, { recursive: true, force: true }))
       const { head, status, log, summary, output, started, input } = fixture(cwd, name)
+      if (name === 'state') {
+        assert.match(summary, /ignore rules/)
+        assert.doesNotMatch(summary + log, /private-state/)
+      }
       assert.equal(status, ['success', 'clean', 'mixed'].includes(name) ? 0 : 1, log)
       assert.equal(output, name === 'success' ? 'fixed-sha=' + oid + '\napex-passed=1\n'
         : status === 0 ? 'fixed-sha=\napex-passed=\n'

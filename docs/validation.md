@@ -25,10 +25,18 @@ The source job can fix a missing identifier when a writer opens a same-repositor
 
 ### Resume an interrupted fix
 
-Set `NIMBA_FIX_CHECKPOINT_KEY` once in the **Feature Validation** environment. Use 32 random bytes encoded as 64 hexadecimal characters. From the consumer repository, a maintainer can generate the key and send it directly to GitHub without printing it.
+Add `/.sf/` and `/.sfdx/` to the project’s `.gitignore`. An unexpected file in the checkout blocks publication even when the fix passes validation.
+
+Set the repository secret `NIMBA_FIX_CHECKPOINT_KEY` to 32 random bytes encoded as 64 hexadecimal characters. From the consumer repository, a maintainer can generate the key and send it directly to GitHub without printing it.
 
 ```sh
-node -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('hex'))" | gh secret set NIMBA_FIX_CHECKPOINT_KEY --env "Feature Validation"
+node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))" | gh secret set NIMBA_FIX_CHECKPOINT_KEY
+```
+
+Pass it to the reusable workflow under `jobs.feature.secrets` in `.github/workflows/nimba-feature.yml`.
+
+```yaml
+NIMBA_FIX_CHECKPOINT_KEY: ${{ secrets.NIMBA_FIX_CHECKPOINT_KEY }}
 ```
 
 After a runner interruption, choose **Re-run failed jobs** on the original run. The replacement runner checks permissions and the PR revision again, creates a scratch org and runs validation. If it reaches the same model request, it can reuse the completed response. Requests interrupted before upload may run again. A new run or changed request starts fresh.
@@ -37,7 +45,7 @@ The runner encrypts each completed diagnosis or edit response before saving it a
 
 ### Choose a model
 
-Nimba Actions v0.20.0 uses the same model for diagnosis, code edits and commit subjects. The default, Qwen3 4B, runs on the GitHub runner without an API key.
+Nimba Actions v0.20.1 uses the same model for diagnosis, code edits and commit subjects. The default, Qwen3 4B, runs on the GitHub runner without an API key.
 
 For a hosted model, set the provider and model once on the base branch in `nimba.yml`. The provider can receive compiler diagnostics and the affected Apex classes. Keep credentials out of the manifest.
 
