@@ -64,7 +64,7 @@ jobs:
           [[ "$VERSION" =~ ^04t[a-zA-Z0-9]{12}([a-zA-Z0-9]{3})?$ ]] || exit 1
           [[ -n "$APPROVED" && "$PACKAGE" == "$APPROVED" ]] || exit 1
       - name: Prepare Nimba and sign in to the Dev Hub
-        uses: Nimba-Solutions/nimba-actions/prepare@v0.18.0
+        uses: Nimba-Solutions/nimba-actions/prepare@v0.19.0
         with:
           operation: promote
           version: ${{ vars.NIMBA_VERSION }}
@@ -74,7 +74,7 @@ jobs:
           hub-id: ${{ vars.NIMBA_HUB_ID }}
       - name: Promote ${{ needs.test.outputs.version-id }} to stable
         id: release
-        uses: Nimba-Solutions/nimba-actions/run@v0.18.0
+        uses: Nimba-Solutions/nimba-actions/run@v0.19.0
         with:
           flow: ci_promote_unlocked
           org: devhub
@@ -83,7 +83,7 @@ jobs:
           outputs: '{"version-id":"1.version_id","version-number":"1.version_number"}'
       - name: Report the release result
         if: always()
-        uses: Nimba-Solutions/nimba-actions/release-result@v0.18.0
+        uses: Nimba-Solutions/nimba-actions/release-result@v0.19.0
         with:
           stage: promotion
           result: ${{ job.status }}

@@ -37,6 +37,10 @@ function detail(row) {
 
 function diagnosis(text) {
   if (typeof text !== 'string') return ''
+  if (text === 'Connection lost. Check run status before repeating any change.')
+    return 'Lost the daemon connection. Check Salesforce for pending work before retrying.'
+  if (/^(Flow|Task) "[\w.:-]+" not found in configuration$/.test(text))
+    return 'Check the requested name in nimba.yml.'
   const notes = new Set()
   for (const part of text.split('\n', 30)) {
     const coverage = /^The org has (\d+)% coverage and needs (\d+)%\.$/.exec(part)

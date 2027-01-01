@@ -75,6 +75,20 @@ class ModelBridge(unittest.TestCase):
 
 
 class InlineModel(unittest.TestCase):
+    def test_interrupts_foreground_cli_on_runner_cancellation(self):
+        with patch.object(inline_model, "Endpoint") as endpoint, \
+                patch.object(inline_model.os, "name", "posix"), \
+                patch.object(inline_model.subprocess, "Popen") as spawn:
+            server = endpoint.return_value.__enter__.return_value
+            server.settings = dict(model="test")
+            server.handle_request.side_effect = SystemExit(130)
+            child = spawn.return_value
+            child.poll.return_value = None
+            with self.assertRaises(SystemExit):
+                inline_model.run(["node", "example.mjs"])
+            child.send_signal.assert_called_once_with(inline_model.signal.SIGINT)
+            child.wait.assert_called_once_with(timeout=10)
+
     def test_constrain_single_identifier_proposal_without_changing_the_prompt(self):
         path = "force-app/main/default/classes/Example.cls"
         excerpt = dict(path=path, originalBlob="b" * 40, firstLine=1, lastLine=2,

@@ -70,6 +70,7 @@ function mockCli() {
   writeFileSync('.git/started', 'yes')
   assert.ok(!Object.values(process.env).includes(token))
   const event = row => console.log(JSON.stringify(row))
+  event({ event: 'run.start', kind: 'flow', name: 'ci_validate_source' })
   if (scenario === 'mixed') {
     assert.equal(process.env.NIMBA_FIX_TRUSTED, undefined)
     assert.equal(process.env.NIMBA_AI_MODE, 'off')

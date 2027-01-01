@@ -66,7 +66,7 @@ for workflow in ("feature", "beta", "install", "promote"):
     target = yaml.safe_load((root / ".github/workflows" / f"{workflow}.yml").read_text(encoding="utf8"))
     assert caller["name"] == target["name"]
     invocation = caller["jobs"][workflow]
-    version = "v0.18.0"
+    version = "v0.19.0"
     assert invocation["uses"] == prefix + f".github/workflows/{workflow}.yml@{version}"
     inputs = target[True]["workflow_call"].get("inputs", {})
     supplied = invocation.get("with", {})
@@ -77,10 +77,10 @@ for workflow in ("feature", "beta", "install", "promote"):
             assert caller["permissions"].get(permission) in (level, "write"), (workflow, key, permission)
     for step in caller["jobs"].get("publish", {}).get("steps", []):
         check_action(step)
-assert refs == {"v0.18.0"}, refs
+assert refs == {"v0.19.0"}, refs
 for key in ("source", "build", "install"):
     setup = steps("feature", key)[0]
-    assert setup["uses"] == prefix + "prepare@v0.18.0"
+    assert setup["uses"] == prefix + "prepare@v0.19.0"
     assert "repair-sha" not in setup["with"]
 
 
@@ -90,7 +90,7 @@ def check_job(workflow, key, operation, flow, org, environment):
     items = job["steps"]
     if workflow in ("beta", "install", "promote"):
         result_step = items.pop()
-        assert result_step["uses"] == prefix + "release-result@v0.18.0"
+        assert result_step["uses"] == prefix + "release-result@v0.19.0"
         assert result_step["if"] == ("failure() || cancelled()" if workflow == "beta" else "always()")
         assert result_step["with"]["result"] == "${{ job.status }}"
         assert result_step["with"]["stage"] == {
@@ -103,7 +103,7 @@ def check_job(workflow, key, operation, flow, org, environment):
     assert setup["with"]["runtime-token"] == "${{ secrets.NIMBA_RUNTIME_TOKEN }}"
     assert (action["with"]["flow"], action["with"]["org"]) == (flow, org)
     if operation == "source":
-        assert action["uses"] == prefix + "run@v0.18.0"
+        assert action["uses"] == prefix + "run@v0.19.0"
         assert "inputs.fix-model" in action["env"]["NIMBA_AI_MODEL"]
         assert "inputs.fix-provider" in action["env"]["NIMBA_AI_PROVIDER"]
         assert "secrets.NIMBA_AI_KEY" in action["env"]["NIMBA_AI_KEY"]
@@ -111,7 +111,7 @@ def check_job(workflow, key, operation, flow, org, environment):
         assert "github.token" in action["with"]["fix-token"]
         assert "github.event.sender.type == 'User'" in action["with"]["inline-pr"]
         status = items.pop()
-        assert status["uses"] == prefix + "validation@v0.18.0"
+        assert status["uses"] == prefix + "validation@v0.19.0"
         assert status["if"].startswith("always() && github.event_name == 'pull_request'")
         assert "github.event.pull_request.head.repo.full_name == github.repository" in status["if"]
         assert job["permissions"]["statuses"] == job["permissions"]["pull-requests"] == "write"

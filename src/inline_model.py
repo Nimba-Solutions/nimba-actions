@@ -115,7 +115,11 @@ def run(command):
             return child.returncode if child.returncode >= 0 else 128 - child.returncode
         finally:
             if child.poll() is None:
-                child.terminate()
+                # Let the CLI cancel its daemon invocation before the step exits.
+                if os.name == "posix":
+                    child.send_signal(signal.SIGINT)
+                else:
+                    child.terminate()
                 try:
                     child.wait(timeout=10)
                 except subprocess.TimeoutExpired:

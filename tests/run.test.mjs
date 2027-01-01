@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -30,7 +32,20 @@ function mockCli() {
   try {
     console.error('private-value')
     const event = row => console.log(JSON.stringify(row))
-    event({ event: 'run.start', name: 'private-value' })
+    const name = args[2]
+    const start = { event: 'run.start', kind: args[0], name }
+    if (!process.env.NO_START) event(start)
+    if (process.env.TWO_STARTS) event(start)
+    if (process.env.BLOCK) {
+      process.on('SIGINT', () => {
+        writeFileSync('cancelled', 'yes')
+        event({ event: 'run.end', name, success: true, outputs: values })
+        process.exit(0)
+      })
+      setTimeout(() => process.exit(1), 8000)
+      writeFileSync('ready', 'yes')
+      return
+    }
     if (process.env.RECOVERY) {
       for (const phase of ['diagnosing', 'diagnosed', 'verifying', 'applied', 'retrying', 'private-value']) {
         event({ event: 'recovery', phase, task: 'private-value', summary: '::error::private-value',
@@ -45,7 +60,8 @@ function mockCli() {
     if (process.env.INVALID) console.log('private-value')
     event({ event: 'step.end', name: 'private-value', path: '1/2', status: 'done', durationMs: 15 })
     if (!process.env.INCOMPLETE) event({
-      event: 'run.end', success: !process.env.FAILED, data: { password: 'private-value' },
+      event: 'run.end', name: process.env.WRONG_NAME ? 'other' : name,
+      success: !process.env.FAILED, error: process.env.FAILURE_MESSAGE, data: { password: 'private-value' },
       outputs: JSON.parse(process.env.MOCK_OUTPUTS ?? '{}'),
     })
     if (process.env.LATE_FAILURE) process.exitCode = 1
@@ -297,13 +313,51 @@ else {
   })
 
   test('waits for scratch cleanup and publishes nothing if any part of the run fails', () => {
-    for (const flag of ['INVALID', 'LATE_FAILURE', 'FAILED', 'INCOMPLETE']) {
+    for (const flag of ['INVALID', 'LATE_FAILURE', 'FAILED', 'INCOMPLETE', 'NO_START', 'TWO_STARTS', 'WRONG_NAME']) {
       const result = run({ NIMBA_FLOW: 'ci_feature', NIMBA_DELETE_ORG: 'true', NIMBA_OUTPUTS: JSON.stringify(fields) },
         { MOCK_OUTPUTS: JSON.stringify(values), [flag]: '1' })
       assert.equal(result.status, 1)
       assert.equal(result.deleted, 'yes')
+      if (flag === 'INCOMPLETE') assert.match(result.summary, /pending work before retrying/)
     }
   })
+
+  test('reports lost daemon replies without exposing arbitrary CLI errors', () => {
+    const message = 'Connection lost. Check run status before repeating any change.'
+    const failure = text => run({ NIMBA_FLOW: 'demo' }, { FAILED: '1', FAILURE_MESSAGE: text }).summary
+    assert.match(failure(message), /Lost the daemon connection/)
+    assert.doesNotMatch(failure(message + ' private-value'), /Lost the daemon connection/)
+  })
+
+  test('forwards runner cancellation and withholds results even if the CLI exits successfully',
+    { skip: process.platform === 'win32', timeout: 15000 }, async t => {
+      const cwd = mkdtempSync(join(tmpdir(), 'nimba-cancel-'))
+      const file = join(cwd, 'output')
+      writeFileSync(file, '')
+      const child = spawn(process.execPath, [join(import.meta.dirname, '../run/index.mjs')], {
+        cwd, stdio: 'ignore', windowsHide: true, env: {
+          PATH: process.env.PATH, GITHUB_OUTPUT: file, GITHUB_STEP_SUMMARY: join(cwd, 'summary'),
+          NIMBA_CLI: import.meta.filename, MOCK_CLI: '1', INPUT_FLOW: 'demo',
+          INPUT_OUTPUTS: JSON.stringify(fields), BLOCK: '1',
+        },
+      })
+      t.after(() => {
+        if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM')
+        rmSync(cwd, { recursive: true, force: true })
+      })
+      const closed = once(child, 'close')
+      const deadline = Date.now() + 6000
+      while (!existsSync(join(cwd, 'ready'))) {
+        assert.equal(child.exitCode, null)
+        assert.ok(Date.now() < deadline, 'CLI did not start')
+        await sleep(25)
+      }
+      child.kill('SIGTERM')
+      assert.deepEqual(await closed, [1, null])
+      assert.equal(readFileSync(join(cwd, 'cancelled'), 'utf8'), 'yes')
+      assert.equal(readFileSync(file, 'utf8'), '')
+      assert.match(readFileSync(join(cwd, 'summary'), 'utf8'), /Run cancelled/)
+    })
 
   test('rejects missing, extra and malformed outputs before writing any', () => {
     for (const outputs of [

@@ -1,17 +1,17 @@
 # Nimba Actions
 
-Validate Salesforce changes on pull requests, publish tested unlocked betas and promote a specific version after approval. The [four example workflows](examples/) use Nimba Actions `v0.18.0`. Start with feature validation if you only need PR checks.
+Validate Salesforce changes on pull requests, publish tested unlocked betas and promote a specific version after approval. The [four example workflows](examples/) use Nimba Actions `v0.19.0`. Start with feature validation if you only need PR checks.
 
 ## Before the first run
 
 Commit `nimba.yml` and scratch org definitions for `feature` and `release` in your Salesforce repository. The Dev Hub must support scratch orgs. Enable unlocked packaging if you build packages. Allow GitHub Actions to use the shared workflows in `Nimba-Solutions/nimba-actions`.
 
-The CLI release is private. Confirm that your team has read access to `Nimba-Solutions/nimba` before installing these workflows. Under **Settings → Secrets and variables → Actions**, set two repository variables from the [Nimba CLI release](https://github.com/Nimba-Solutions/nimba/releases/tag/v0.1.0-beta.15).
+The CLI release is private. Confirm that your team has read access to `Nimba-Solutions/nimba` before installing these workflows. Under **Settings → Secrets and variables → Actions**, set two repository variables from the [Nimba CLI release](https://github.com/Nimba-Solutions/nimba/releases/tag/v0.1.0-beta.21).
 
 | Variable | Value |
 | --- | --- |
-| `NIMBA_VERSION` | `0.1.0-beta.15` without a leading `v` |
-| `NIMBA_SHA256` | `ae16adbf3609d5f4f4ec354c6ef360df827a2e291ea5e4cb75432756ab77a4f7` |
+| `NIMBA_VERSION` | `0.1.0-beta.21` without a leading `v` |
+| `NIMBA_SHA256` | `3e4e757f4e11babafa51979c81d97d7fd8ac2c8d28d973c407eb476398845b4c` |
 
 Under **Settings → Environments**, create the environments for the stages you use. Set `NIMBA_HUB_ID` to the Salesforce Dev Hub ID (`00D`) and `NIMBA_PACKAGE_ID` to the 18-character unlocked package ID (`0Ho`) where listed.
 
@@ -74,3 +74,5 @@ See [legacy recovery workflows](examples/legacy-recovery.md) for installations t
 ## Tests
 
 Run `npm test` for the action tests. Run `python3 tests/workflows.py` with PyYAML, Bash and jq to exercise the workflow checks without Salesforce credentials.
+
+After `setup` installs the private CLI, run `node tests/daemon.mjs 0.1.0-beta.21` from this checkout. The test runs a task, a failing flow and a successful flow in a temporary project. It checks that restarting the daemon preserves the previous results without repeating the runs. It needs no Salesforce login.
