@@ -23,9 +23,21 @@ Use Nimba CLI `0.0.1` or later and add `fix: true` at the top level of `nimba.ym
 
 The source job can fix a missing identifier when a writer opens a same-repository PR that changes only existing Apex implementation classes in `force-app/main/default/classes`. Nimba retries deployment in the same scratch org and continues the flow. After validation passes, the action checks the PR revision and file contents again, commits the fix and links to it in the summary. A failed write fails the job.
 
+### Resume an interrupted fix
+
+Set `NIMBA_FIX_CHECKPOINT_KEY` once in the **Feature Validation** environment. Use 32 random bytes encoded as 64 hexadecimal characters. From the consumer repository, a maintainer can generate the key and send it directly to GitHub without printing it.
+
+```sh
+node -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('hex'))" | gh secret set NIMBA_FIX_CHECKPOINT_KEY --env "Feature Validation"
+```
+
+After a runner interruption, choose **Re-run failed jobs** on the original run. The replacement runner checks permissions and the PR revision again, creates a scratch org and runs validation. If it reaches the same model request, it can reuse the completed response. Requests interrupted before upload may run again. A new run or changed request starts fresh.
+
+The runner encrypts each completed diagnosis or edit response before saving it as a one-day Actions artifact. Responses can contain source excerpts. Keep the key restricted to trusted workflows. Rotating it makes previous checkpoints unavailable. Without the key, automatic fixes still run and a retry repeats inference.
+
 ### Choose a model
 
-Nimba Actions v0.19.1 uses the same model for diagnosis, code edits and commit subjects. The default, Qwen3 4B, runs on the GitHub runner without an API key.
+Nimba Actions v0.20.0 uses the same model for diagnosis, code edits and commit subjects. The default, Qwen3 4B, runs on the GitHub runner without an API key.
 
 For a hosted model, set the provider and model once on the base branch in `nimba.yml`. The provider can receive compiler diagnostics and the affected Apex classes. Keep credentials out of the manifest.
 

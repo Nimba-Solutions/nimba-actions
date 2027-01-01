@@ -1,6 +1,6 @@
 # Nimba Actions
 
-Validate Salesforce changes on pull requests, publish tested unlocked betas and promote a specific version after approval. The [four example workflows](examples/) use Nimba Actions `v0.19.1`. Start with feature validation if you only need PR checks.
+Validate Salesforce changes on pull requests, publish tested unlocked betas and promote a specific version after approval. The [four example workflows](examples/) use Nimba Actions `v0.20.0`. Start with feature validation if you only need PR checks.
 
 ## Before the first run
 
@@ -44,6 +44,8 @@ Copy the files you need into `.github/workflows/` in your repository. Keep the f
 **Review access before enabling PRs.** The feature example trusts repository writers to run project code with validation credentials. It grants write access to repository contents, PR comments and commit statuses. See [PR approval options, automatic fixes and required checks](docs/validation.md#install-the-feature-workflow) before enabling it. The release examples grant content write access only to the publication jobs.
 
 ## Choose what runs
+
+To [resume interrupted fixes](docs/validation.md#resume-an-interrupted-fix), add the optional `NIMBA_FIX_CHECKPOINT_KEY` secret to **Feature Validation**.
 
 Use the feature caller’s `with` block to set PR policy. Set automatic fixes and [choose the model](docs/validation.md#choose-a-model) in `nimba.yml`. All four switches default to `false`. The [example caller](examples/nimba-feature.yml) opts into writer access and selects package testing by event.
 
