@@ -4,6 +4,8 @@ on:
     secrets:
       NIMBA_AI_KEY:
         required: false
+      NIMBA_FIX_CHECKPOINT_KEY:
+        required: false
       DEV_HUB_AUTH_URL:
         required: false
       NIMBA_RUNTIME_TOKEN:
@@ -87,6 +89,8 @@ jobs:
         env:
           NIMBA_AI_PROVIDER: ${{ inputs.fix-provider || vars.NIMBA_AI_PROVIDER }}
           NIMBA_AI_MODEL: ${{ inputs.fix-model || vars.NIMBA_AI_MODEL }}
+          NIMBA_FIX_RUNTIME: ${{ vars.NIMBA_SHA256 }}
+          NIMBA_FIX_CHECKPOINT_KEY: ${{ inputs.writer-prs && github.event_name == 'pull_request' && github.event.sender.type == 'User' && !inputs.capture-failure && secrets.NIMBA_FIX_CHECKPOINT_KEY || '' }}
           NIMBA_AI_ENDPOINT: ${{ vars.NIMBA_AI_ENDPOINT }}
           NIMBA_AI_KEY: ${{ inputs.writer-prs && github.event_name == 'pull_request' && github.event.sender.type == 'User' && !inputs.capture-failure && secrets.NIMBA_AI_KEY || '' }}
         with:

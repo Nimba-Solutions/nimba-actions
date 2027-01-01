@@ -1,0 +1,5 @@
+name: Test an interrupted inline fix
+description: Replay synthetic model calls on separate runners.
+runs:
+  using: node24
+  main: index.mjs

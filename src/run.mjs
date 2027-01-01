@@ -1,4 +1,5 @@
 import { Report } from './report.mjs'
+import { serveTurns } from './fix-turns.mjs'
 import { Capture, sourceFlow } from './evidence.mjs'
 import { authorizeFixes, selectModel, publishFix, FixError } from './publish-fix.mjs'
 import { spawn } from 'node:child_process'
@@ -89,11 +90,12 @@ async function inputs(env, token) {
 const summary = []
 const report = new Report()
 let end
-async function run(args, fix) {
+async function run(args, fix, checkpointKey) {
   report.start(args[3])
   let capture = process.env.NIMBA_CAPTURE_FAILURE === 'true' && args[1] === 'flow' && args[3] === sourceFlow
     ? new Capture() : undefined
   const env = { ...process.env }
+  for (const key of ['ACTIONS_RUNTIME_TOKEN', 'ACTIONS_RESULTS_URL', 'ACTIONS_CACHE_URL']) delete env[key]
   const inline = object(fix)
   const applied = []
   delete env.NIMBA_FIX_TRUSTED
@@ -108,10 +110,16 @@ async function run(args, fix) {
   }
   for (const key of ['GITHUB_OUTPUT', 'GITHUB_ENV', 'GITHUB_PATH', 'GITHUB_STEP_SUMMARY', 'NIMBA_OPTIONS', 'NIMBA_OUTPUTS']) delete env[key]
   delete env.NIMBA_INLINE_SETTINGS
+  delete env.NIMBA_TURN_SOCKET
+  const durable = inline && !!checkpointKey
+  if (durable) env.NIMBA_TURN_SOCKET = '3'
   if (inline) env.NIMBA_INLINE_SETTINGS = JSON.stringify(fix.settings)
   const command = inline ? [process.platform === 'win32' ? 'python' : '/usr/bin/python3',
     '-B', join(import.meta.dirname, 'inline_model.py'), process.execPath, ...args] : [process.execPath, ...args]
-  const child = spawn(command[0], command.slice(1), { env, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })
+  const stdio = ['ignore', 'pipe', 'ignore']
+  if (durable) stdio.push('pipe')
+  const child = spawn(command[0], command.slice(1), { env, windowsHide: true, stdio })
+  const turns = durable && serveTurns(child.stdio[3], fix, checkpointKey).then(() => true, () => false)
   // The CLI owns the foreground RPC. Interrupt it and wait for cleanup before the action exits.
   let cancelled = false
   function cancel() {
@@ -156,6 +164,7 @@ async function run(args, fix) {
     process.off('SIGTERM', cancel)
   })
   if (cancelled) throw new InputError('Run cancelled. Check Salesforce for work already submitted before retrying.')
+  if (turns && !await turns) throw new InputError('Could not save or restore the automatic fix. Check the checkpoint key and Actions artifact access.')
   if (invalid || !end) throw new InputError('Nimba returned no verifiable result. Check Salesforce for pending work before retrying.')
   if (capture && code && end.success === false) await capture.save()
   if (code !== 0 || end.success !== true) throw new Error()
@@ -177,6 +186,8 @@ async function publish(requested, values) {
 }
 
 try {
+  const checkpointKey = process.env.NIMBA_FIX_CHECKPOINT_KEY
+  delete process.env.NIMBA_FIX_CHECKPOINT_KEY
   const instructions = process.env['INPUT_FIX-COMMIT-INSTRUCTIONS'] ?? ''
   delete process.env['INPUT_FIX-COMMIT-INSTRUCTIONS']
   const token = process.env['INPUT_FIX-TOKEN']
@@ -185,7 +196,7 @@ try {
   }
   const { args, outputs, fix } = await inputs(process.env, token)
   if (object(fix)) fix.settings = selectModel(fix, process.env)
-  const { values, applied } = await run(args, fix)
+  const { values, applied } = await run(args, fix, checkpointKey)
   await publish(outputs, values)
   if (object(fix)) {
     const url = await publishFix(fix, applied, instructions)

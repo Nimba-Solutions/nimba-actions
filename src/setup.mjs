@@ -54,7 +54,7 @@ export async function setup(env = process.env, request = fetch, run = spawnSync)
   await writeFile(file, bytes)
   const install = run('npm', [
     'install', '--prefix', dir, '--ignore-scripts', '--no-audit', '--no-fund', '--no-save',
-    '--no-package-lock', file, '@salesforce/cli@' + sfVersion,
+    '--no-package-lock', file, '@salesforce/cli@' + sfVersion, '@actions/artifact@6.3.1',
   ], {
     cwd: dir,
     env: { PATH: env.PATH, HOME: dir },

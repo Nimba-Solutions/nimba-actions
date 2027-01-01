@@ -3,6 +3,46 @@ on: [push, pull_request]
 permissions:
   contents: read
 jobs:
+  interrupt:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm install --prefix "$RUNNER_TEMP/tools" --ignore-scripts --no-audit --no-fund @actions/artifact@6.3.1 @db-lyon/flowkit@0.37.0 @earendil-works/pi-durable@1.5.2 @earendil-works/pi-telemetry@1.5.2 jszip@3.10.1
+      - run: NIMBA_TEST_CLI="$RUNNER_TEMP/tools/index.mjs" node --test tests/turns.test.mjs
+      - uses: ./tests/turn-probe
+        env:
+          PHASE: interrupt
+          GITHUB_TOKEN: ${{ github.token }}
+  resume:
+    needs: interrupt
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm install --prefix "$RUNNER_TEMP/tools" --ignore-scripts --no-audit --no-fund @actions/artifact@6.3.1 @db-lyon/flowkit@0.37.0 @earendil-works/pi-durable@1.5.2 @earendil-works/pi-telemetry@1.5.2 jszip@3.10.1
+      - uses: ./tests/turn-probe
+        env:
+          PHASE: resume
+          GITHUB_TOKEN: ${{ github.token }}
   test:
     runs-on: ubuntu-24.04
     steps:

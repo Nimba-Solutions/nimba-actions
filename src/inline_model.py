@@ -1,5 +1,7 @@
 """Run Nimba with a private loopback endpoint. Start Qwen only for a valid request."""
 
+import base64
+import hashlib
 import http.client
 import json
 import os
@@ -35,6 +37,30 @@ class Endpoint(HTTPServer):
 
     def complete(self, body):
         self.remaining -= 1
+        if not getattr(self, "turns", None):
+            return self.infer(body)
+        saved = self.exchange({"request": hashlib.sha256(body).hexdigest()})
+        if saved is not None:
+            return base64.b64decode(saved, validate=True)
+        result = self.infer(body)
+        choice = json.loads(result)["choices"][0]
+        content = choice["message"]["content"]
+        if not isinstance(content, str) or not content or len(result) > LIMIT:
+            raise ValueError()
+        # Store only the assistant response, never provider metadata or the original request.
+        response = json.dumps({"choices": [{"message": {"role": "assistant", "content": content},
+                                            "finish_reason": choice.get("finish_reason", "stop")}]},
+                              ensure_ascii=False).encode()
+        if self.exchange({"response": base64.b64encode(response).decode()}) is not True:
+            raise ValueError()
+        return response
+
+    def exchange(self, message):
+        self.turns.write(json.dumps(message).encode() + b"\n")
+        self.turns.flush()
+        return json.loads(self.turns.readline(LIMIT * 2))
+
+    def infer(self, body):
         if self.settings["provider"] != "local":
             from bridge import invoke
             return invoke(self.settings, "complete", json.loads(body)).encode()
@@ -100,12 +126,18 @@ class Completion(BaseHTTPRequestHandler):
 
 
 def run(command):
+    checkpoint = os.environ.pop("NIMBA_TURN_SOCKET", "") == "3"
     settings = json.loads(os.environ.pop("NIMBA_INLINE_SETTINGS", "null"))
     env = os.environ.copy()
     for key in ("INPUT_FIX-TOKEN", "GITHUB_TOKEN", "GH_TOKEN", "OPENAI_API_KEY", "ANTHROPIC_API_KEY"):
         env.pop(key, None)
     # Only Python diagnostics are redirected. The CLI inherits the original stdout descriptor.
     with redirect_stdout(sys.stderr), ExitStack() as stack, Endpoint(stack, settings) as server:
+        if checkpoint:
+            import socket
+            pipe = stack.enter_context(socket.socket(fileno=3))
+            pipe.settimeout(180)
+            server.turns = stack.enter_context(pipe.makefile("rwb"))
         env.update(NIMBA_AI_PROVIDER="openai-compatible", NIMBA_AI_MODEL=server.settings["model"],
                    NIMBA_AI_ENDPOINT=f"http://127.0.0.1:{server.server_port}/v1", NIMBA_AI_KEY=server.key)
         child = subprocess.Popen(command, env=env)
