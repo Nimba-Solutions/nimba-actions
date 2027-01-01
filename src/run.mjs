@@ -111,8 +111,17 @@ async function run(args, fix) {
   if (inline) env.NIMBA_INLINE_SETTINGS = JSON.stringify(fix.settings)
   const command = inline ? [process.platform === 'win32' ? 'python' : '/usr/bin/python3',
     '-B', join(import.meta.dirname, 'inline_model.py'), process.execPath, ...args] : [process.execPath, ...args]
-  const child = spawn(command[0], command.slice(1), { env, stdio: ['ignore', 'pipe', 'ignore'] })
+  const child = spawn(command[0], command.slice(1), { env, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })
+  // The CLI owns the foreground RPC. Interrupt it and wait for cleanup before the action exits.
+  let cancelled = false
+  function cancel() {
+    if (!cancelled) child.kill('SIGINT')
+    cancelled = true
+  }
+  process.on('SIGINT', cancel)
+  process.on('SIGTERM', cancel)
   const lines = createInterface({ input: child.stdout, crlfDelay: Infinity })
+  let started = false
   let invalid = false
   // Drain the stream even on invalid output so the CLI can finish scratch org cleanup.
   lines.on('line', line => {
@@ -121,6 +130,12 @@ async function run(args, fix) {
     try {
       row = JSON.parse(line)
       if (end || typeof row?.event !== 'string') invalid = true
+      if (row.event === 'run.start') {
+        if (started || row.kind !== args[1] || row.name !== args[3]) invalid = true
+        started = true
+      }
+      if (!started || (row.event === 'run.end' && row.name !== args[3])) invalid = true
+      if (invalid) return
       if (row.event === 'recovery' && !fix) invalid = true
       if (inline && row.event === 'recovery' && row.phase === 'applied') applied.push(row)
       if (!end) report.event(row)
@@ -136,9 +151,14 @@ async function run(args, fix) {
       capture = undefined
     }
   })
-  const [code] = await once(child, 'close')
-  if (capture && !invalid && code && end?.success === false && end.name === sourceFlow) await capture.save()
-  if (code !== 0 || invalid || end?.success !== true) throw new Error()
+  const [code] = await once(child, 'close').finally(() => {
+    process.off('SIGINT', cancel)
+    process.off('SIGTERM', cancel)
+  })
+  if (cancelled) throw new InputError('Run cancelled. Check Salesforce for work already submitted before retrying.')
+  if (invalid || !end) throw new InputError('Nimba returned no verifiable result. Check Salesforce for pending work before retrying.')
+  if (capture && code && end.success === false) await capture.save()
+  if (code !== 0 || end.success !== true) throw new Error()
   return { values: end.outputs === undefined ? {} : end.outputs, applied }
 }
 
@@ -177,6 +197,7 @@ try {
   }
 } catch (error) {
   report.close()
+  if (error instanceof InputError) report.errors.add(error.message)
   if (error instanceof FixError) {
     report.publicationFailed = end?.success === true
     if (report.publicationFailed && process.env.GITHUB_OUTPUT) {

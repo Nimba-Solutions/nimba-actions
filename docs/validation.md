@@ -25,7 +25,7 @@ The source job can fix a missing identifier when a writer opens a same-repositor
 
 ### Choose a model
 
-Nimba Actions v0.18.0 uses the same model for diagnosis, code edits and commit subjects. The default, Qwen3 4B, runs on the GitHub runner without an API key.
+Nimba Actions v0.19.0 uses the same model for diagnosis, code edits and commit subjects. The default, Qwen3 4B, runs on the GitHub runner without an API key.
 
 For a hosted model, set the provider and model once on the base branch in `nimba.yml`. The provider can receive compiler diagnostics and the affected Apex classes. Keep credentials out of the manifest.
 
